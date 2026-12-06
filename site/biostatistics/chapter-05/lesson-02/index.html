@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 5, Lesson 2: The Mode and the Median — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 5 (Measures of central tendency), lesson 2: a ward chart of five children's weights on a
+// clinic wall, the camera pushes in, then the data-summarisation map lights central tendency; the levels table (which
+// measure each level allows); the mode (weights stack into dots, thirteen occupations regroup into columns: farmer);
+// check 1; the mode's three advantages and three disadvantages (no mode, bimodal, the drug times it misreads); the
+// median (order the data, odd n at position (n+1)/2, slide 11's nine values with the 7 the slide left out); even n
+// (slide 11's ten values, the two middle values averaged); check 2; the median against an extreme stay (150 days on a
+// broken number line: the median stays at 3, the mean jumps to 32); the wrap on the chapter's dot plot; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-05/lesson-02.md.
+const CHAPTER = { number: 502, label: '5, lesson 2', title: 'The Mode and the Median', minutes: 7, language: 'en', lead: false, next: '../lesson-03/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+// pose x, y, o (rounded), written only when they change
+function pose(e, x, y, o) {
+  const s = st(e), X = r1(x), Y = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (s.x !== X || s.y !== Y || s.o !== O) put(e, { x: X, y: Y, o: O });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+function setTxt(e, s) { s = String(s); if (e._tx !== s) { e.textContent = s; e._tx = s; } return e; }
+function setD(e, d) { if (e._d !== d) { e.setAttribute('d', d); e._d = d; } return e; }
+function setA(e, k, v) { if (e['_a' + k] !== v) { e.setAttribute(k, v); e['_a' + k] = v; } return e; }
+// a text, centred and bold by default, hidden until t0
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+// one line in several colours: parts [[str, colour], …]
+function richT(p, parts, x, y, t0, { size = 28, weight = 700, anchor = 'middle' } = {}) {
+  const e = T(p, '', { x, y, size, anchor, weight, o: 0 });
+  for (const [s, c] of parts) { const ts = mk('tspan', { fill: c }, e); ts.textContent = s; }
+  if (t0 != null) show(e, t0, .4);
+  return e;
+}
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+// a straight arrow from a to b
+function arrowAB(p, [x1, y1], [x2, y2], { color = COL.chalk, w = 5, head = 16, o = 1 } = {}) {
+  const g = G(p, { o }), L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  path(g, `M${x1} ${y1}L${(x2 - ux * head * .8).toFixed(1)} ${(y2 - uy * head * .8).toFixed(1)}`, { stroke: color, 'stroke-width': w });
+  path(g, `M${(x2 - ux * head - uy * head * .65).toFixed(1)} ${(y2 - uy * head + ux * head * .65).toFixed(1)}L${x2} ${y2}L${(x2 - ux * head + uy * head * .65).toFixed(1)} ${(y2 - uy * head - ux * head * .65).toFixed(1)}Z`, { fill: color });
+  return g;
+}
+// a bracket over [xa, xb] at y, its tips pointing down (towards the data)
+const bracketD = (xa, xb, y, tip = 14) => `M${r1(xa)} ${r1(y + tip)}V${r1(y)}H${r1(xb)}V${r1(y + tip)}`;
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const KIDS = [9, 8, 12, 7, 8];                                   // the ward chart's five weights (slide 8)
+const JOBS = ['carpenter', 'butcher', 'farmer', 'night guard', 'clerk', 'farmer', 'engineer', 'farmer', 'physician', 'farmer', 'plumber', 'butcher', 'farmer'];
+const UNIFORM = [3, 3, 5, 5, 7, 7, 9, 9];                        // every value equally often
+const BIMODAL = [22, 24, 26, 28, 24, 26];                        // slide 9
+const DRUG = [33, 36, 36, 81, 82, 84, 86, 89, 91, 95, 97, 98];   // seconds for a drug to work (slide 9)
+const EX1 = [4, 4, 5, 6, 7, 7, 12, 3, 7];                        // slide 11, example 1: the last 7 is missing on the slide
+const EX2 = [78, 56, 22, 34, 45, 54, 39, 68, 54, 84];            // slide 11, example 2
+const Q2V = [4, 5, 7, 8, 9, 12];
+const STAY = [1, 2, 4, 3, 5], STAY_BIG = 150, STAY_I = 4;       // slide 12: the fifth patient stays 150 days instead
+const STAY2 = STAY.map((v, i) => (i === STAY_I ? STAY_BIG : v));
+const PO = [12, 3, 9, 5, 7], PE = [62, 70, 66, 74, 80, 58], PB = [4, 6, 6, 9, 9, 12], PX = [2, 3, 3, 4, 48];   // practice
+const LEVELS = ['nominal', 'ordinal', 'interval', 'ratio'];
+const LEVEL_NAME = { nominal: 'Nominal', ordinal: 'Ordinal', interval: 'Interval', ratio: 'Ratio' };
+// which measures each level allows (slide 7): the mode from nominal, the median from ordinal, the mean from interval
+const ALLOWS = (lv, m) => LEVELS.indexOf(lv) >= { mode: 0, median: 1, mean: 2 }[m];
+const MEASURES = ['mode', 'median', 'mean'];
+
+const JOB_CATS = sFreq(JOBS).sort((a, b) => b.f - a.f);          // farmer 5, butcher 2, then the six singles
+const JOB_MODE = sMode(JOBS)[0];
+const JOB_SLOT = (() => { const seen = {}; return JOBS.map(j => { const c = JOB_CATS.findIndex(r => r.value === j), q = seen[j] || 0; seen[j] = q + 1; return [c, q]; }); })();
+const DRUG_HIGH = DRUG.filter(v => v >= 80).length;              // nine of twelve in the eighties and nineties
+const rankOrder = xs => xs.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, i]) => i);
+const fmtList = xs => xs.map(v => sFmt(v)).join(', ');
+
+/* ---------- page-local pieces ---------- */
+// A dot plot on a broken number line. knots [[value, x] …] map values piecewise-linearly (x from the origin, the axis
+// start); breaks [[a, b] …] are value ranges drawn as a gap with two slashes; ticks get a mark, labels a number; ext =
+// the value from which the line is drawn only when .pose gets ext > 0. Dots carry their value inside; equal values
+// stack. .pose({vals, drop, ext, med: {k, v, text}, mean: {k, v, dip, text, tk}, red: {i, k}, tint: {i, k, c}}) poses
+// everything from its argument (call it every frame); .X(v) the x of a value in the parent
+function brokenPlot(p, { x = 0, y = 0, knots, breaks = [], ticks = [], labels = [], r = 18, n, ext = Infinity, unit = '', size = 20 }) {
+  const g = G(p, { x, y });
+  const X = v => { for (let i = 1; i < knots.length; i++) { const [a, xa] = knots[i - 1], [b, xb] = knots[i]; if (v <= b || i === knots.length - 1) return xa + (xb - xa) * (v - a) / (b - a); } return 0; };
+  const v0 = knots[0][0], v1 = knots[knots.length - 1][0];
+  const pieces = []; { let a = v0; for (const [b0, b1] of breaks) { pieces.push([a, b0]); a = b1; } pieces.push([a, v1]); }
+  const base = G(g), extG = G(g, { o: 0 });
+  pieces.forEach(([a, b]) => path(a >= ext ? extG : base, `M${r1(X(a) - (a === v0 ? 14 : 4))} 0H${r1(X(b) + (b === v1 ? 14 : 4))}`, { stroke: COL.chalk, 'stroke-width': 3 }));
+  breaks.forEach(([a, b]) => { const tg = a >= ext - 1e-9 || b > ext ? extG : base; [X(a) + 4, X(b) - 4].forEach(xx => path(tg, `M${r1(xx - 7)} 11L${r1(xx + 7)} -11`, { stroke: COL.chalk, 'stroke-width': 3 })); });
+  ticks.forEach(v => path(v >= ext ? extG : base, `M${r1(X(v))} 0V10`, { stroke: COL.chalk, 'stroke-width': 2.5 }));
+  labels.forEach(v => T(v >= ext ? extG : base, sFmt(v), { x: X(v), y: 34, size, fill: SC.dim, anchor: 'middle', weight: 600 }));
+  if (unit) T(extG, unit, { x: X(v1) + 26, y: 7, size, fill: SC.dim, anchor: 'start', weight: 700 });
+  if (unit && ext === Infinity) fade(extG, 1);
+  const medG = G(g, { o: 0 }), medL = path(medG, 'M0 0', { stroke: SC.median, 'stroke-width': 5 }), medT = T(medG, '', { size: 24, fill: SC.median, anchor: 'middle', weight: 800 });
+  const meanG = G(g, { o: 0 }); path(meanG, 'M0 4L-22 42H22Z', { fill: SC.mean, stroke: SC.board, 'stroke-width': 2 });
+  const meanT = T(g, '', { y: 84, size: 24, fill: SC.mean, anchor: 'middle', weight: 800, o: 0 });
+  const dots = Array.from({ length: n }, () => {
+    const dg = G(g, { o: 0 });
+    const ring = mk('circle', { r: r + 8, fill: 'none', stroke: SC.outlier, 'stroke-width': 3.5 }, dg); put(ring, { o: 0 });
+    const c = mk('circle', { r, fill: SC.data, stroke: SC.board, 'stroke-width': 2 }, dg);
+    const tx = T(dg, '', { y: r * .36, size: r * .95, fill: SC.board, anchor: 'middle', weight: 800 });
+    return { dg, ring, c, tx };
+  });
+  const self = Object.assign(g, {
+    X: v => X(v) + x,
+    pose({ vals, drop = 1, ext: ek = 0, med, mean, red, tint }) {
+      fade(extG, ek);
+      const seen = new Map(); let top = 1;
+      vals.forEach((v, i) => {
+        const d = dots[i], key = Math.round(v), lv = seen.get(key) || 0; seen.set(key, lv + 1); top = Math.max(top, lv + 1);
+        const e = clamp01(drop * n - i), cy = -r - 3 - lv * (2 * r + 4);
+        pose(d.dg, X(v), cy - (1 - out(e)) * 120, e);
+        setTxt(d.tx, sFmt(Math.round(v)));
+        const rk = red && red.i === i ? red.k : 0, tk = tint && tint.i === i ? tint.k : 0;
+        setA(d.c, 'fill', skMix(skMix(SC.data, tint ? tint.c : SC.sample, tk), SC.outlier, rk)); fade(d.ring, rk);
+      });
+      const topY = -top * (2 * r + 4) - 40;
+      if (med) { const mx = X(med.v); setD(medL, `M${r1(mx)} 8V${r1(topY)}`); setTxt(medT, med.text); pose(medT, mx, topY - 14, 1); fade(medG, med.k); } else fade(medG, 0);
+      if (mean) { pose(meanG, X(mean.v), mean.dip || 0, mean.k); setTxt(meanT, mean.text); pose(meanT, X(mean.v), 84 + (mean.dip || 0) * 0, mean.k * (mean.tk ?? 1)); } else { fade(meanG, 0); fade(meanT, 0); }
+      return self;
+    },
+  });
+  return self;
+}
+
+// The occupations as person tokens: in a row (data order) and in columns by occupation (stacked). colX(j), rowX(i) and
+// the sizes are given; .pose(kRow, move(i) → 0..1, look) poses every token; .tokens
+function jobTokens(p, { rowX, rowY, colX, base, h = 56, step = 72 }) {
+  const g = G(p);
+  const toks = JOBS.map(() => personToken(g, { h, o: 0 }));
+  const self = Object.assign(g, {
+    toks,
+    pose(kRow, move, gold) {
+      toks.forEach((tk, i) => {
+        const [c, q] = JOB_SLOT[i], k = io(move(i)), ax = rowX(i), ay = rowY, bx = colX(c), by = base - h / 2 - q * step;
+        pose(tk, lerp(ax, bx, k), lerp(ay, by, k) - Math.sin(Math.PI * k) * 60, kRow(i));
+        tk.look('gold', JOBS[i] === JOB_MODE ? gold : 0);
+      });
+      return self;
+    },
+  });
+  return self;
+}
+
+// the levels table: Level × Mode / Median / Mean, cells '' until revealed (dataTable .swap('', mark, k))
+function levelsTable(p, { x, y, levelW = 230, colW = 200, rowH = 58, headH = 58, size = 26, stripes = true }) {
+  const tb = dataTable(p, { x, y, rowH, headH, size,
+    cols: [{ title: 'Level', w: levelW, align: 'start' }, { title: 'Mode', w: colW, color: SC.mode }, { title: 'Median', w: colW, color: SC.median }, { title: 'Mean', w: colW, color: SC.mean }],
+    rows: LEVELS.map(lv => [LEVEL_NAME[lv], '', '', '']) });
+  if (stripes) LEVELS.forEach((lv, r) => { const [, ry] = tb.pt(r, 0); mk('rect', { x: x - tb.w / 2 - 16, y: ry - rowH / 2 + 8, width: 8, height: rowH - 16, rx: 4, fill: SC[lv] }, p); });
+  // .mark(r, k): row r's three cells write their ✓ or —
+  return Object.assign(tb, { mark(r, k) { MEASURES.forEach((m, c) => tb.swap(r, c + 1, '', ALLOWS(LEVELS[r], m) ? '✓' : '—', k)); return tb; } });
+}
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A ward chart of weights', (m, D) => {
+  const p = panel(0), tC = m('chart'), tM = m('map'), tA = m('avg'), tT = m('three');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  clinicWall(W, { x: 800, y: 450, chart: null, cabinet: true, poster: true });
+  const cb = clipboard(W, { x: 700, y: 440, w: 380, rows: KIDS.map((v, i) => ['Child ' + (i + 1), sFmt(v) + ' kg']), title: 'Weights (kg)', size: 26 });
+  cam.to({ x: 700, y: 450, z: 1.75 }, tC + .1, 1.6);
+  hide(cam.el, tM - .2, .6);
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tC - .2, .5);
+  T(ttl, 'BIOSTATISTICS · CHAPTER 5 · LESSON 2', { x: 800, y: 70, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'The Mode and the Median', { x: 800, y: 140, size: 60, anchor: 'middle', weight: 800 });
+  const ask = say(p, 'one value for the whole group?', 800, 860, 9.9, { size: 32, fill: SC.sample, weight: 800 }); hide(ask, tM - .2, .4);
+  // the map, then shrunk to the top over the dot plot
+  const mw = G(p, { x: 800, y: 450, o: 0 }); show(mw, tM, .6);
+  tw(mw, { y: 175, s: .5 }, tA - .1, .9);
+  const mp = summaryMap(mw, {});
+  const mcap = say(p, 'a measure of central tendency', 800, 800, tM + .8, { size: 34, fill: SC.numeric, weight: 800 }); hide(mcap, tA - .1, .4);
+  // the weights as dots; a band sweeps along and settles where the data sit
+  const dp = dotPlot(p, { x: 800, y: 560, values: KIDS, min: 6, max: 13, w: 900, r: 16, unit: 'kg', o: 0 });
+  show(dp, tA, .4);
+  const band = G(p, { o: 0 });
+  mk('rect', { x: -56, y: -150, width: 112, height: 165, rx: 16, fill: SC.sample, 'fill-opacity': .14, stroke: SC.sample, 'stroke-width': 3, 'stroke-dasharray': '8 6' }, band);
+  const acap = say(p, 'the average value: where the data sit', 800, 680, tA + 2.4, { size: 30, fill: SC.sample });
+  hide(acap, tT - .2, .3);
+  // the three measures
+  const CH = [['Mode', SC.mode, 520, tT + .5], ['Median', SC.median, 800, tT + 1.3], ['Mean', SC.mean, 1080, tT + 2.4]];
+  const chips = CH.map(([s, c, x, t0]) => ({ c: labelChip(p, s, { x, y: 700, color: c, size: 30, o: 0 }), x, t0 }));
+  const nxt = say(p, 'next lesson', 1080, 770, 27.6, { size: 22, fill: SC.mean, weight: 700 });
+  void nxt;
+  const sweep = t => { const a = tA + .4; if (t < a) return 6.5; const k1 = io(ramp(t, a, a + 1.6)), k2 = io(ramp(t, a + 1.6, a + 3.2)); return lerp(lerp(6.5, 12.5, k1), sSum(KIDS) / KIDS.length - .4, k2); };
+  clockRun(t => {
+    cb.fill(ramp(t, tC + 1.6, tC + 5.4));
+    KIDS.forEach((_, i) => cb.hiRow(i, hold(t, tC + 1.6 + .76 * i, tC + 2.6 + .76 * i, .2)));
+    mp.build(ramp(t, tM, tM + 1.4)).states({ numeric: 'lit', central: 'lit' }, ramp(t, 15.4, 16), 'dim');
+    dp.drop(ramp(t, tA + .1, tA + .9));
+    const [bx] = dp.xOf(sweep(t));
+    pose(band, bx, 560, ramp(t, tA + .4, tA + .8) * (1 - ramp(t, tT - .2, tT + .2)));
+    chips.forEach(({ c, x, t0 }, i) => { pose(c, x, 700 - 14 * (1 - out(ramp(t, t0, t0 + .4))), ramp(t, t0, t0 + .3) * (i === 2 ? 1 - .6 * ramp(t, 27.2, 27.7) : 1)); if (i < 2) c.lit(ramp(t, 27.2, 27.7)); });
+  }, D);
+}],
+
+/* ---------- levels ---------- */
+['levels', 'Which measure for which level', (m, D) => {
+  const p = panel(0), tN = m('nom'), tO = m('ord'), tI = m('int'), tR = m('rule');
+  say(p, 'Which measure may we use?', 800, 70, .2, { size: 38, weight: 800 });
+  const ld = levelLadder(p, { x: 800, y: 255, s: .7 });
+  const tb = levelsTable(p, { x: 800, y: 600 });
+  // the rule: each level down the table keeps the measures above it and adds one
+  const rule = G(p, { o: 0 }); show(rule, tR + .2, .5);
+  arrowAB(rule, [250, 520], [250, 710], { color: SC.sample, w: 4 });
+  T(rule, 'one step up:', { x: 220, y: 600, size: 22, fill: SC.sample, anchor: 'end', weight: 800 });
+  T(rule, '+ one measure', { x: 220, y: 632, size: 22, fill: SC.sample, anchor: 'end', weight: 800 });
+  const RT = [tR + .6, tR + 1.6, tR + 2.6];
+  const EX = [['blood group', tN + .4], ['cancer stage', tO + .4], ['temperature, weight', tI + 1.2]];
+  EX.forEach(([s, t0], i) => { const [, ry] = tb.pt(i, 0); say(p, 'e.g. ' + s, 1285, ry + (i === 2 ? 36 : 8), t0, { size: 21, fill: SC.dim, anchor: 'start', weight: 600 }); });
+  clockRun(t => {
+    tb.rows(ramp(t, .3, 1.6));
+    const RS = [tN, tO, tI, tI + .6];
+    RS.forEach((t0, r) => { tb.mark(r, ramp(t, t0 + .3, t0 + 1)); tb.hiRow(r, hold(t, t0, r < 2 ? RS[r + 1] : tR), SC[LEVELS[r]]); });
+    const st0 = {}; LEVELS.forEach((lv, r) => { st0[lv] = t >= RS[r] && t < tR ? 'lit' : 'dim'; });
+    ld.build(ramp(t, 3.3, 4.6)).states(st0, ramp(t, tN - .2, tN + .3) * (1 - ramp(t, tR, tR + .4)));
+    ld.glow(LEVELS, bump(t, tR + .4, tR + 3.8));
+    RT.forEach((t0, r) => tb.ring(r, r + 1, hold(t, t0, D + 1, .3), SC[MEASURES[r]]));
+  }, D);
+}],
+
+/* ---------- mode ---------- */
+['mode', 'The mode', (m, D) => {
+  const p = panel(0), tW = m('wt'), tO = m('occ'), tF = m('farm'), tC = m('cat');
+  say(p, 'The mode', 800, 78, .2, { size: 46, fill: SC.mode, weight: 800 });
+  say(p, 'the value with the highest frequency: the most frequent observation', 800, 130, 1.8, { size: 27 });
+  const insp = say(p, 'found by inspection: just look', 800, 172, 6.5, { size: 24, fill: SC.dim, weight: 600 });
+  void insp;
+  // the five children and their weights
+  const A = G(p); hide(A, tO - .1, .4);
+  const KX = KIDS.map((_, i) => 480 + i * 160);
+  const kids = KIDS.map((v, i) => { const g = G(A, { x: KX[i], y: 280, o: 0 }); const tk = personToken(g, { h: 70 }); const c = labelChip(g, sFmt(v) + ' kg', { y: 66, size: 22, color: SC.cream }); return { g, tk, c, t0: tW + .3 + .95 * i }; });
+  const dp = dotPlot(A, { x: 800, y: 640, values: KIDS, min: 6, max: 13, w: 900, r: 16, unit: 'kg' });
+  const modeV = sMode(KIDS)[0];
+  const wcap = say(A, `the most frequent weight: ${sFmt(modeV)} kg`, 800, 770, 18.4, { size: 30, fill: SC.mode, weight: 800 });
+  void wcap;
+  // the thirteen occupations: a row in the order said, then columns
+  const B = G(p, { o: 0 }); show(B, tO, .4);
+  const rowX = i => 110 + i * 115, colX = j => 190 + j * 175, BASE = 740;
+  const jt = jobTokens(B, { rowX, rowY: 300, colX, base: BASE });
+  const rowL = JOBS.map((s, i) => T(B, s, { x: rowX(i), y: i % 2 ? 392 : 362, size: 19, fill: SC.dim, anchor: 'middle', weight: 700, o: 0 }));
+  const colL = JOB_CATS.map((r, j) => T(B, r.value, { x: colX(j), y: BASE + 40, size: 21, fill: r.value === JOB_MODE ? SC.mode : SC.dim, anchor: 'middle', weight: 800, o: 0 }));
+  path(B, `M${colX(0) - 70} ${BASE}H${colX(JOB_CATS.length - 1) + 70}`, { stroke: COL.chalk, 'stroke-width': 3 });
+  const cnt = JOB_CATS.map((r, j) => T(B, '', { x: colX(j), y: 0, size: 26, fill: SC.ink, anchor: 'middle', weight: 800, o: 0 }));
+  const jmode = richT(B, [['mode = ', SC.mode], [JOB_MODE, SC.mode]], colX(0) + 20, BASE - JOB_CATS[0].f * 72 - 84, 41.2, { size: 30, weight: 800 });
+  void jmode;
+  const SAID = i => tO + 1.9 + i * 1.12;                           // each occupation as the voice says it
+  const MOVE = i => tF + .3 + .3 * i;
+  // categories: no arithmetic
+  const cat = G(p, { o: 0 }); show(cat, tC + .2, .5);
+  labelChip(cat, 'nominal data', { x: 640, y: 232, color: SC.nominal, size: 24, solid: true });
+  T(cat, 'no arithmetic needed: names work', { x: 770, y: 241, size: 26, anchor: 'start', weight: 700 });
+  clockRun(t => {
+    kids.forEach(({ g, c, t0 }, i) => { pose(g, KX[i], 280 - 14 * (1 - out(ramp(t, t0, t0 + .4))), ramp(t, t0, t0 + .3)); c.lit(KIDS[i] === modeV ? ramp(t, 14.6, 15.1) : 0); });
+    dp.drop(ramp(t, 13.2, 14.4)).mode(ramp(t, 14.6, 15.2));
+    jt.pose(i => ramp(t, SAID(i) - .1, SAID(i) + .2), i => ramp(t, MOVE(i), MOVE(i) + .6), ramp(t, 41.2, 41.7));
+    rowL.forEach((e, i) => fade(e, ramp(t, SAID(i), SAID(i) + .3) * (1 - ramp(t, tF, tF + .3))));
+    colL.forEach(e => fade(e, ramp(t, tF + .2, tF + .6)));
+    const landed = new Array(JOB_CATS.length).fill(0);
+    JOBS.forEach((_, i) => { if (t >= MOVE(i) + .6) landed[JOB_SLOT[i][0]]++; });
+    cnt.forEach((e, j) => { setTxt(e, landed[j]); pose(e, colX(j), BASE - landed[j] * 72 - 18, landed[j] ? 1 : 0); });
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, `${JOBS.length} patients' occupations`, { x: 320, y: 170, size: 30, anchor: 'middle', weight: 800 });
+  const colX = j => 75 + j * 69, BASE = 600;
+  path(p, `M40 ${BASE}H600`, { stroke: COL.chalk, 'stroke-width': 3 });
+  JOBS.forEach((j, i) => { const [c, q] = JOB_SLOT[i]; const tk = personToken(p, { x: colX(c), y: BASE - 20 - q * 48, h: 38 }); if (j === JOB_MODE) tk.look('gold', 1); });
+  JOB_CATS.forEach((r, j) => {
+    const lg = G(p, { x: colX(j) + 6, y: BASE + 22, r: -40 });
+    T(lg, r.value, { size: 19, fill: r.value === JOB_MODE ? SC.mode : SC.dim, anchor: 'end', weight: 700 });
+    T(p, String(r.f), { x: colX(j), y: BASE - 20 - r.f * 48 + 6, size: 22, anchor: 'middle', weight: 800 });
+  });
+  T(p, 'blood group: A, B, AB, O?', { x: 320, y: 800, size: 26, fill: SC.nominal, anchor: 'middle', weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-blood', prompt: ['Which measure of central tendency can describe blood group?'],
+  build: choice([['the mode'], ['the median'], ['the mean'], ['none of them']], 0,
+    'Right. Blood group is nominal: names with no order. The mode only needs counting, so the most frequent group is the mode.',
+    [null, 'The median needs an order to find a middle, and blood groups have no order.',
+      'The mean needs numbers to add up. A, B, AB and O are names.',
+      'The mode works with names: count each group and take the most frequent.']),
+}], done) }],
+
+/* ---------- modeadv ---------- */
+['modeadv', 'The mode: for and against', (m, D) => {
+  const p = panel(0), tD = m('dis'), tN = m('none'), tB = m('bi'), tT = m('trap'), tE = m('eighty');
+  // advantages, left
+  const AD = G(p); hide(AD, tT - .3, .4);
+  T(AD, 'Advantages', { x: 60, y: 110, size: 32, fill: SC.good, weight: 800 });
+  const ADV = [['every level of measurement', 2.5], ['not affected by extremes', 5.1], ['easy for categories', 7.9]];
+  const adv = ADV.map(([s, t0], i) => { const c = labelChip(AD, s, { x: 0, y: 180 + i * 66, color: SC.good, size: 22, o: 0 }); return { c, t0 }; });
+  // disadvantages, right: three tabs, one picture each
+  const DH = G(p, { o: 0 }); show(DH, tD, .4);
+  T(DH, 'Disadvantages', { x: 1060, y: 110, size: 32, fill: SC.bad, anchor: 'middle', weight: 800 });
+  const TABS = [['1  no mode', 760, tN], ['2  two or more modes', 1060, tB], ['3  ignores most of the data', 1385, tT]];
+  const tabs = TABS.map(([s, x, t0]) => ({ c: labelChip(DH, s, { x, y: 175, color: SC.bad, size: 21, o: 0 }), x, t0 }));
+  // 1: uniform
+  const P1 = G(p, { o: 0 }); show(P1, tN + .3, .4); hide(P1, tB - .2, .4);
+  const d1 = dotPlot(P1, { x: 1060, y: 540, values: UNIFORM, min: 2, max: 10, w: 800, r: 20 });
+  T(P1, `every value appears ${sFreq(UNIFORM)[0].f} times: a uniform distribution`, { x: 1060, y: 660, size: 26, anchor: 'middle', weight: 700, fill: SC.dim });
+  // 2: bimodal
+  const P2 = G(p, { o: 0 }); show(P2, tB + .2, .4); hide(P2, tT - .2, .4);
+  const d2 = dotPlot(P2, { x: 1060, y: 540, values: BIMODAL, min: 20, max: 30, w: 800, r: 20 });
+  const nB = sMode(BIMODAL).length;
+  say(P2, nB === 2 ? 'two modes: bimodal' : nB + ' modes', 1060, 660, 33.3, { size: 32, fill: SC.mode, weight: 800 });
+  say(P2, 'more than two: multimodal', 1060, 710, 34.8, { size: 26, fill: SC.dim, weight: 700 });
+  // 3: the drug times, on the full width
+  const P3 = G(p, { o: 0 }); show(P3, tT + .2, .4);
+  const d3 = dotPlot(P3, { x: 800, y: 540, values: DRUG, min: 30, max: 100, w: 1300, r: 9, unit: 's' });
+  T(P3, `seconds for a drug to work, ${DRUG.length} patients`, { x: 800, y: 640, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+  const hiX = [d3.xOf(sMin(DRUG.filter(v => v >= 80)))[0], d3.xOf(sMax(DRUG))[0]];
+  const br = G(p, { o: 0 }); show(br, tE + .2, .5);
+  path(br, bracketD(hiX[0] - 14, hiX[1] + 14, 460), { stroke: SC.range, 'stroke-width': 4 });
+  T(br, `${DRUG_HIGH} of ${DRUG.length} patients`, { x: (hiX[0] + hiX[1]) / 2, y: 440, size: 30, fill: SC.range, anchor: 'middle', weight: 800 });
+  say(p, 'the mode tells us almost nothing here', 800, 750, 55.1, { size: 30, fill: SC.ink, weight: 800 });
+  clockRun(t => {
+    adv.forEach(({ c, t0 }, i) => { pose(c, 60 + c.w / 2, 180 + i * 66, ramp(t, t0, t0 + .3)); c.tick(ramp(t, t0 + .3, t0 + .6)); });
+    tabs.forEach(({ c, x, t0 }) => { pose(c, x, 175, ramp(t, tD + .4, tD + .8)); c.lit(hold(t, t0, t0 === tT ? D + 1 : (t0 === tN ? tB : tT))); });
+    d1.drop(ramp(t, tN + .4, tN + 1.4)).mode(ramp(t, 18.6, 19.2));
+    d2.drop(ramp(t, 24.4, 30)).mode(ramp(t, 30.3, 30.9));
+    d3.drop(ramp(t, 40.5, 48.3)).mode(ramp(t, 48.9, 49.5));
+  }, D);
+}],
+
+/* ---------- median ---------- */
+['median', 'The median, odd n', (m, D) => {
+  const p = panel(0), tO = m('order'), tD = m('odd'), tX = m('ex1'), tS = m('six');
+  say(p, 'The median', 800, 70, .2, { size: 46, fill: SC.median, weight: 800 });
+  const df = say(p, 'the middle of the ordered data: half below, half above', 800, 125, 1.4, { size: 27 });
+  void df;
+  // the definition: seven values in order, the middle one lit
+  const A = G(p, { o: 0 }); show(A, 1.4, .4); hide(A, tO - .2, .4);
+  const s0 = orderedStrip(A, { x: 800, y: 470, values: [2, 3, 5, 6, 8, 9, 11], look: 'dot', size: 70, w: 900 });
+  // the two steps
+  const sk = stepTrack(p, { x: 800, y: 205, labels: ['arrange in ascending order', 'take the middle value'], gap: 480, size: 22, o: 0 });
+  show(sk, tO, .4);
+  // the odd-n rule
+  const n = EX1.length, pos = (n + 1) / 2;
+  const R1 = G(p, { o: 0 }); show(R1, tD + .3, .4);
+  T(R1, 'n odd: the median is at position', { x: 760, y: 340, size: 30, anchor: 'end', weight: 700 });
+  M(R1, [F('n + 1', '2')], { x: 820, y: 352, size: 38, fill: SC.median });
+  const R2 = G(p, { o: 0 }); show(R2, 38.9, .4);
+  M(R2, ['= ', F(`${n} + 1`, '2'), ` = ${sFmt(pos)}`], { x: 1010, y: 352, size: 38, fill: SC.median });
+  // example 1: nine cards in the order said, the dashed one the slide left out
+  const ex = orderedStrip(p, { x: 800, y: 600, values: EX1, size: 90, w: 1300, o: 0 });
+  show(ex, tX + .2, .4);
+  const miss = G(p, { o: 0 });
+  mk('rect', { x: -41, y: -53, width: 82, height: 106, rx: 11, fill: SC.board, stroke: SC.cream, 'stroke-width': 3, 'stroke-dasharray': '8 6' }, miss);
+  T(miss, sFmt(EX1[n - 1]), { y: 14, size: 38, fill: SC.dim, anchor: 'middle', weight: 800 });
+  const mcap = T(p, 'missing on the slide', { x: 0, y: 690, size: 21, fill: SC.sample, anchor: 'middle', weight: 700, o: 0 });
+  const nT = say(p, `n = ${n}`, 800, 440, 38.9, { size: 30, fill: SC.ink, weight: 800 });
+  void nT;
+  const below = rankOrder(EX1).slice(0, pos - 1).length;
+  say(p, `median = ${sFmt(sMedian(EX1))}: ${below} values below it, ${below} above`, 800, 800, tS + 1.5, { size: 30, fill: SC.median, weight: 800 });
+  const RO = rankOrder(EX1);
+  clockRun(t => {
+    s0.median(ramp(t, 4.2, 4.8)).halves(ramp(t, 4.6, 5.4));
+    sk.lit(0, hold(t, tO, tD)).lit(1, hold(t, tD, D + 1)).done(ramp(t, 37.2, 37.6));
+    // reading: as said (data order), then in order
+    const i1 = Math.floor((t - 22.1) / .96), i2 = Math.floor((t - 33.7) / .58);
+    const lit = t >= 22.1 && t < 30.7 ? [Math.min(n - 1, i1)] : t >= 33.7 && t < 38.9 ? [RO[Math.min(n - 1, i2)]] : [];
+    ex.order(ramp(t, 31, 33.4)).lit(lit, lit.length ? 1 : 0).ranks(ramp(t, 38.9, 39.4)).median(ramp(t, tS, tS + .5)).halves(ramp(t, tS + .6, tS + 1.2));
+    const [mx, my] = ex.pt(n - 1);
+    pose(miss, mx, my, ramp(t, tX + .2, tX + .6) * (1 - ramp(t, 29.3, 29.9)));
+    pose(mcap, mx, my + 82, ramp(t, tX + .4, tX + .8) * (1 - ramp(t, 30, 30.5)));
+  }, D);
+}],
+
+/* ---------- even ---------- */
+['even', 'The median, even n', (m, D) => {
+  const p = panel(0), tT = m('two'), tX = m('ex2'), tM = m('mid'), tA = m('avg');
+  say(p, 'When n is even', 800, 70, .2, { size: 46, fill: SC.median, weight: 800 });
+  say(p, 'no single middle value: two middle values', 800, 125, .9, { size: 27 });
+  const sk = stepTrack(p, { x: 800, y: 205, labels: ['arrange in ascending order', 'take the middle value'], gap: 480, size: 22 });
+  const n = EX2.length, p1 = n / 2, p2 = n / 2 + 1, sv = sSorted(EX2), a = sv[p1 - 1], b = sv[p2 - 1];
+  const R1 = G(p, { o: 0 }); show(R1, tT + .3, .4);
+  T(R1, 'n even: positions', { x: 640, y: 340, size: 30, anchor: 'end', weight: 700 });
+  M(R1, [F('n', '2'), '  and  ', F('n', '2'), ' + 1'], { x: 660, y: 352, size: 38, fill: SC.median, anchor: 'start' });
+  const R1b = G(p, { o: 0 }); show(R1b, tM + .3, .4);
+  M(R1b, ['= ', F(String(n), '2'), ` = ${p1} and ${p2}`], { x: 920, y: 352, size: 38, fill: SC.median, anchor: 'start' });
+  const L2 = say(p, 'median = the average of the two middle values', 800, 430, 8.3, { size: 28, fill: SC.median });
+  hide(L2, tA - .1, .3);
+  const R2 = G(p, { o: 0 }); show(R2, tA + .3, .4);
+  T(R2, 'median =', { x: 690, y: 432, size: 30, fill: SC.median, anchor: 'end', weight: 800 });
+  M(R2, [F(`${a} + ${b}`, '2'), ` = ${sFmt((a + b) / 2)}`], { x: 705, y: 442, size: 38, fill: SC.median, anchor: 'start' });
+  const ex = orderedStrip(p, { x: 800, y: 640, values: EX2, size: 84, w: 1300, o: 0 });
+  show(ex, tX + .2, .4);
+  say(p, `n = ${n}`, 800, 500, tM + .3, { size: 30, weight: 800 });
+  const RO = rankOrder(EX2), mids = [RO[p1 - 1], RO[p2 - 1]];
+  clockRun(t => {
+    sk.lit(1, hold(t, .2, D + 1)).done(1);
+    const i1 = Math.floor((t - 11.6) / 1.03), i2 = Math.floor((t - 24.6) / .93);
+    const lit = t >= 11.6 && t < 22.6 ? [Math.min(n - 1, i1)] : t >= 24.6 && t < 34 ? [RO[Math.min(n - 1, i2)]] : [];
+    ex.order(ramp(t, 22.9, 24.5)).lit(lit, lit.length ? 1 : 0).ranks(ramp(t, tM, tM + .5)).lit(mids, ramp(t, 37.7, 38.2), SC.median).median(ramp(t, 42.9, 43.4));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'six values', { x: 320, y: 300, size: 30, anchor: 'middle', weight: 800 });
+  orderedStrip(p, { x: 320, y: 460, values: Q2V, size: 72, w: 560 }).ranks(1);
+  T(p, 'n is even', { x: 320, y: 620, size: 26, fill: SC.median, anchor: 'middle', weight: 700 });
+}, { ask: done => { const sv = sSorted(Q2V), n = sv.length, a = sv[n / 2 - 1], b = sv[n / 2], med = sMedian(Q2V), wrongPair = (sv[n / 2 - 2] + b) / 2;
+  return quiz(SIDE, [{
+    id: 'c-med6', prompt: [`Six values: ${fmtList(Q2V)}. What is the median?`],
+    build: choice([[sFmt(a)], [sFmt(med)], [sFmt(b)], [sFmt(wrongPair)]], 1,
+      `Right. n = ${n} is even, so take positions ${n / 2} and ${n / 2 + 1}: ${a} and ${b}. Their average is ${sFmt(med)}.`,
+      [`${a} is only one of the two middle values. Average it with ${b}.`, null,
+        `${b} is only one of the two middle values. Average it with ${a}.`,
+        `${sFmt(wrongPair)} averages ${sv[n / 2 - 2]} and ${b}, which are not the two middle values. Use positions ${n / 2} and ${n / 2 + 1}.`]),
+  }], done); } }],
+
+/* ---------- extreme ---------- */
+['extreme', 'The median and an extreme value', (m, D) => {
+  const p = panel(0), tB = m('big'), tMd = m('med'), tMn = m('mean'), tMo = m('more'), tN = m('nom');
+  say(p, 'Days in hospital, five patients', 800, 70, .2, { size: 38, weight: 800 });
+  const bp = brokenPlot(p, { x: 160, y: 500, n: STAY.length, r: 20, ext: 6,
+    knots: [[0, 0], [6, 600], [28, 660], [36, 900], [146, 960], [154, 1200]], breaks: [[6, 28], [36, 146]],
+    ticks: [0, 1, 2, 3, 4, 5, 6, 30, 35, 150], labels: [0, 5, 30, 35, 150], unit: 'days' });
+  const sum1 = sSum(STAY), sum2 = sSum(STAY2), m1 = sMean(STAY), m2 = sMean(STAY2), md1 = sMedian(STAY), md2 = sMedian(STAY2);
+  const RO = rankOrder(STAY);
+  // what the median works with
+  const MO = G(p, { o: 0 }); show(MO, tMo + .2, .4);
+  T(MO, 'the median works for', { x: 90, y: 760, size: 24, fill: SC.dim, weight: 700 });
+  labelChip(MO, 'ordinal', { x: 410, y: 752, color: SC.ordinal, size: 24 }).tick(1);
+  labelChip(MO, 'quantitative', { x: 600, y: 752, color: SC.quantitative, size: 24 }).tick(1);
+  const NO = G(p, { o: 0 }); show(NO, tN + .2, .4);
+  T(NO, 'nominal:', { x: 900, y: 760, size: 24, fill: SC.nominal, weight: 800 });
+  ['A', 'O', 'B', 'AB'].forEach((s, i) => labelChip(NO, s, { x: 1050 + i * 72, y: 752, color: SC.nominal, size: 24 }));
+  const mq = labelChip(NO, 'median?', { x: 1400, y: 752, color: SC.median, size: 24 }); mq.cross(1);
+  say(p, 'names have no order, so no middle', 1150, 840, tN + 3.2, { size: 26, fill: SC.nominal, weight: 700 });
+  // the mean's text fades fully out before it changes
+  const meanText = t => (t < tMn + .3 ? `mean = ${sum1} / ${STAY.length} = ${sFmt(m1)} days` : `mean = ${sum2} / ${STAY.length} = ${sFmt(m2)} days`);
+  clockRun(t => {
+    const kb = io(ramp(t, tB + .6, tB + 3.4)), vals = STAY.map((v, i) => (i === STAY_I ? lerp(v, STAY_BIG, kb) : v));
+    const order = t >= 8.3 && t < 12.6 ? RO[Math.min(STAY.length - 1, Math.floor((t - 8.3) / .8))] : -1;
+    const km = io(ramp(t, tMn + .4, tMn + 2.4));
+    bp.pose({ vals, drop: ramp(t, 3.0, 7.8), ext: ramp(t, tB, tB + .5),
+      med: { k: ramp(t, 12.8, 13.3), v: md1 === md2 ? md1 : lerp(md1, md2, kb), text: `median = ${sFmt(md1)} days` },
+      mean: { k: ramp(t, 14.7, 15.2) * (1 - .55 * ramp(t, tB, tB + .4) + .55 * ramp(t, tMn + .3, tMn + .6)), v: lerp(m1, m2, km), dip: Math.sin(Math.PI * km) * 56,
+        text: meanText(t), tk: 1 - ramp(t, tB, tB + .4) + ramp(t, tMn + 2.4, tMn + 2.8) },  // the old label leaves fully as the stay grows; the new one shows once the mean has moved
+      red: { i: STAY_I, k: ramp(t, tB + 3, tB + 3.5) },
+      tint: order >= 0 ? { i: order, k: 1, c: SC.sample } : null });
+  }, D);
+  // a ring round the middle value while "still three days"
+  const glowM = G(p, { o: 0 }); show(glowM, tMd, .3); hide(glowM, tMd + 1.8, .4);
+  mk('circle', { cx: bp.X(md1), cy: 478, r: 46, fill: 'none', stroke: SC.median, 'stroke-width': 4 }, glowM);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'The mode and the median', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  say(p, 'The mode and the median', 800, 66, .2, { size: 38, weight: 800 });
+  const dp = dotPlot(p, { x: 760, y: 330, values: KIDS, min: 6, max: 13, step: 2, w: 900, r: 16, unit: 'kg' });
+  const c1 = noteCard(p, { x: 300, y: 640, w: 500, title: 'Mode', color: SC.mode, lines: ['the most frequent value', 'every level of measurement', 'may be missing, double or misleading'], o: 0 });
+  show(c1, .6, .4);
+  const c2 = noteCard(p, { x: 840, y: 640, w: 500, title: 'Median', color: SC.median, lines: ['the middle of the ordered data', 'odd n: position (n + 1) / 2', 'even n: average of the two middle'], o: 0 });
+  show(c2, t2 + .2, .4);
+  const tg = G(p, { o: 0 }); show(tg, t3, .4);
+  const tb = levelsTable(tg, { x: 1340, y: 640, levelW: 130, colW: 100, rowH: 40, headH: 44, size: 19 });
+  const nx = labelChip(p, 'next lesson: the mean', { x: 1250, y: 420, color: SC.mean, size: 24, o: 0 });
+  show(nx, t4 + .3, .4);
+  say(p, 'not moved by extreme values', 1340, 815, t3 + 2.4, { size: 22, fill: SC.median, weight: 700 });
+  clockRun(t => {
+    dp.mode(ramp(t, .6, 1.2)).median(ramp(t, t2 + .2, t2 + .8)).mean(.35 * ramp(t, t4 + .1, t4 + .6));
+    c1.glow(hold(t, .6, t2)); c2.glow(hold(t, t2 + .2, t3));
+    LEVELS.forEach((_, r) => tb.mark(r, ramp(t, t3 + .3 + .3 * r, t3 + .7 + .3 * r)));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  at('level', g => {
+    frame(g);
+    const tb = levelsTable(g, { x: 1280, y: 420, levelW: 150, colW: 110, rowH: 54, headH: 56, size: 21 });
+    LEVELS.forEach((_, r) => { if (r) tb.mark(r, 1); else MEASURES.forEach((_, c) => tb.text(0, c + 1, '?')); });
+    tb.hiRow(0, 1, SC.nominal);
+    cap(g, 'nominal: names only');
+  });
+  at('grid', g => {
+    frame(g);
+    levelLadder(g, { x: 1270, y: 400, s: .45 });
+    cap(g, 'each level up adds one measure');
+  });
+  at('odd', g => {
+    frame(g);
+    orderedStrip(g, { x: 1270, y: 420, values: PO, size: 80, w: 500 }).order(0);
+    T(g, `n = ${PO.length}`, { x: 1270, y: 250, size: 30, anchor: 'middle', weight: 800 });
+    cap(g, 'order them first');
+  });
+  at('even', g => {
+    frame(g);
+    orderedStrip(g, { x: 1270, y: 420, values: PE, size: 74, w: 520 }).order(0);
+    statIcon(g, 'heart', { x: 1270, y: 230, size: 80, color: SC.nominal });
+    cap(g, 'heart rates, beats per minute');
+  });
+  at('bimodal', g => {
+    frame(g);
+    dotPlot(g, { x: 1260, y: 500, values: PB, min: 2, max: 14, w: 460, r: 14 });
+    cap(g, 'count the stacks');
+  });
+  at('extreme', g => {
+    frame(g);
+    brokenPlot(g, { x: 1040, y: 500, n: PX.length, r: 17, knots: [[0, 0], [6, 300], [44, 350], [50, 470]], breaks: [[6, 44]], ticks: [0, 1, 2, 3, 4, 5, 6, 45, 50], labels: [0, 5, 45, 50] })
+      .pose({ vals: PX, red: { i: PX.indexOf(sMax(PX)), k: 1 } });
+    T(g, 'days in hospital', { x: 1270, y: 600, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+    cap(g, 'one very long stay');
+  });
+  at('trap', g => {
+    frame(g);
+    orderedStrip(g, { x: 1270, y: 420, values: DRUG, look: 'dot', size: 44, w: 540 });
+    T(g, 'seconds, in order (not to scale)', { x: 1270, y: 560, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+    cap(g, 'where do most patients lie?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('level');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-level', prompt: ['Which measure of central tendency can be used with nominal data?'],
+    build: withPic('level', choice([['the median'], ['the mean'], ['the mode only'], ['the mode and the median']], 2,
+      'Right. Nominal data are names with no order, so only the most frequent category, the mode, can describe them.',
+      ['The median needs an order to find a middle. Nominal categories have none.',
+        'The mean needs numbers to add. Nominal data are names.', null,
+        'The median needs order, which nominal data lack. Only the mode is left.'])) },
+  { id: 'p-grid', prompt: ['Pick the highest measure each variable allows.'],
+    build: withPic('grid', grid([
+      { parts: ['blood group'], ans: ['mo'], why: 'Nominal: names only.' },
+      { parts: ['cancer stage'], ans: ['md'], why: 'Ordinal: ordered.' },
+      { parts: ['weight in kg'], ans: ['mn'], why: 'Ratio: all three.' },
+    ], [['mo', 'mode', SC.mode, 'O'], ['md', 'median', SC.median, 'D'], ['mn', 'mean', SC.mean, 'E']], { multi: false, text: true })) },
+  { id: 'p-odd', prompt: [`Five values: ${fmtList(PO)}. Find the position of the median, then the median.`],
+    build: withPic('odd', blanks([
+      { parts: ['position of the median: ', { box: String((PO.length + 1) / 2) }], why: `n = ${PO.length} is odd: (${PO.length} + 1) / 2 = ${(PO.length + 1) / 2}.`, hint: 'Use (n + 1) / 2 with n = 5.' },
+      { parts: ['the median: ', { box: String(sMedian(PO)) }], why: `In order: ${fmtList(sSorted(PO))}. The value at position ${(PO.length + 1) / 2} is ${sMedian(PO)}.`, hint: 'Put the values in ascending order, then take that position.' },
+    ])) },
+  { id: 'p-even', prompt: [`Heart rates (beats per minute): ${fmtList(PE)}. What is the median?`],
+    build: withPic('even', blanks([
+      { parts: ['median: ', { box: String(sMedian(PE)) }, ' beats per minute'], why: `In order: ${fmtList(sSorted(PE))}. The middle two are ${sSorted(PE)[2]} and ${sSorted(PE)[3]}; their average is ${sMedian(PE)}.`, hint: 'n is even: order the values and average the 3rd and 4th.' },
+    ])) },
+  { id: 'p-bimodal', prompt: [`Values: ${fmtList(PB)}. How many modes are there?`],
+    build: withPic('bimodal', choice([['one'], ['two'], ['three'], ['none']], sMode(PB).length - 1,
+      `Right. ${sMode(PB).join(' and ')} each appear twice, more than any other value: the data are bimodal.`,
+      [`${sMode(PB)[0]} and ${sMode(PB)[1]} both appear twice, so neither one alone is the mode.`, null,
+        'Only two values appear twice; 4 and 12 appear once.',
+        'There is a highest frequency, two, shared by two values. That makes two modes, not none.'])) },
+  { id: 'p-extreme', prompt: [`Days in hospital: ${fmtList(PX)}. Which value is least affected by the ${sMax(PX)}?`],
+    build: withPic('extreme', choice([['the mean'], ['the median'], ['the range'], ['all are pulled equally']], 1,
+      `Right. The median stays at the middle value, ${sMedian(PX)} days. The mean is pulled up to ${sFmt(sMean(PX))} days.`,
+      [`The mean adds every value, so the ${sMax(PX)} drags it to ${sFmt(sMean(PX))} days.`, null,
+        `The range runs from the smallest to the largest value, so the ${sMax(PX)} stretches it. It is not a centre either.`,
+        `Not equally: the mean jumps to ${sFmt(sMean(PX))}, the median stays at ${sMedian(PX)}.`])) },
+  { id: 'p-trap', prompt: [`Drug times (seconds): ${fmtList(DRUG.slice(0, 3))}, then ${DRUG_HIGH} values from ${sMin(DRUG.filter(v => v >= 80))} to ${sMax(DRUG)}. Why does the mode mislead here?`],
+    build: withPic('trap', choice([['it is affected by extreme values'], ['it ignores most of the data'], ['it cannot be used for numbers'], ['there are two modes']], 1,
+      `Right. The mode, ${sMode(DRUG)[0]}, comes from just two patients, while ${DRUG_HIGH} of ${DRUG.length} lie in the eighties and nineties.`,
+      ['The mode is not affected by extreme values. Its problem here is that it ignores most of the data.', null,
+        'The mode works for numbers: it is the most frequent value.',
+        `Only ${sMode(DRUG)[0]} appears twice, so there is one mode.`])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

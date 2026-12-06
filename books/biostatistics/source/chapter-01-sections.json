@@ -1,0 +1,23 @@
+[
+ {
+  "folder": "chapter-01/lesson-01",
+  "title": "What statistics is: data, variables, populations and samples",
+  "start": 1,
+  "end": 4,
+  "unit": "Chapter 1: Introduction to Medical Statistics"
+ },
+ {
+  "folder": "chapter-01/lesson-02",
+  "title": "Types of statistics",
+  "start": 5,
+  "end": 11,
+  "unit": "Chapter 1: Introduction to Medical Statistics"
+ },
+ {
+  "folder": "chapter-01/lesson-03",
+  "title": "Why biostatistics matters in medicine",
+  "start": 12,
+  "end": 19,
+  "unit": "Chapter 1: Introduction to Medical Statistics"
+ }
+]

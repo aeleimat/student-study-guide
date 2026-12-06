@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 3, Lesson 1: Variables: Qualitative and Quantitative — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 3 (Variables), lesson 1: a hospital ward, the camera pushes into a bed chart and its five lines
+// fly into the root of the variable tree (the chapter's thread); a variable and its values (one variable, many values);
+// the first split, qualitative (a group) or quantitative (an amount); nominal (blood groups shuffle freely) and ordinal
+// (ladders: order, not distance); check 1; discrete (counted, whole steps, no twelve and a half beds) and continuous
+// (measured, a smooth ruler zooms to 70.52 kg); the rule of thumb, counted or measured, with a rounded blood pressure;
+// check 2; the whole tree with one example per leaf; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-03/lesson-01.md.
+const CHAPTER = { number: 301, label: '3, lesson 1', title: 'Variables: Qualitative and Quantitative', minutes: 7, language: 'en', lead: false, next: '../lesson-02/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+// pose x, y, o (rounded), written only when they change
+function pose(e, x, y, o) {
+  const s = st(e), X = r1(x), Y = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (s.x !== X || s.y !== Y || s.o !== O) put(e, { x: X, y: Y, o: O });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+function setTxt(e, s) { s = String(s); if (e._tx !== s) { e.textContent = s; e._tx = s; } return e; }
+function setD(e, d) { if (e._d !== d) { e.setAttribute('d', d); e._d = d; } return e; }
+// a text, centred and bold by default, hidden until t0
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+// one line in several colours: parts [[str, colour], …]
+function richT(p, parts, x, y, t0, { size = 28, weight = 700, anchor = 'middle' } = {}) {
+  const e = T(p, '', { x, y, size, anchor, weight, o: 0 });
+  for (const [s, c] of parts) { const ts = mk('tspan', { fill: c }, e); ts.textContent = s; }
+  if (t0 != null) show(e, t0, .4);
+  return e;
+}
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+// a straight arrow from a to b
+function arrowAB(p, [x1, y1], [x2, y2], { color = COL.chalk, w = 5, head = 16, o = 1 } = {}) {
+  const g = G(p, { o }), L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  path(g, `M${x1} ${y1}L${(x2 - ux * head * .8).toFixed(1)} ${(y2 - uy * head * .8).toFixed(1)}`, { stroke: color, 'stroke-width': w });
+  path(g, `M${(x2 - ux * head - uy * head * .65).toFixed(1)} ${(y2 - uy * head + ux * head * .65).toFixed(1)}L${x2} ${y2}L${(x2 - ux * head + uy * head * .65).toFixed(1)} ${(y2 - uy * head - ux * head * .65).toFixed(1)}Z`, { fill: color });
+  return g;
+}
+// a chip, hidden (o 0), to be posed every frame
+const chipAt = (p, text, x, y, color = SC.cream, size = 22) => labelChip(p, text, { x, y, color, size, o: 0 });
+
+/* ---------- page-local pieces ---------- */
+// An ordinal ladder: named steps rising left to right, each chip on a riser. steps [[name, x], …]; base = the floor
+// line; rise per step. .place(i, x, k) poses step i at x, shown k (its riser follows); .ys the chip centres
+function ladder(p, { steps, base, rise = 26, color = SC.ordinal, size = 22, o = 1 } = {}) {
+  const g = G(p, { o });
+  const items = steps.map(([name, x0], i) => {
+    const y = base - 30 - i * rise, sg = G(g, { x: x0, y, o: 0 });
+    const c = labelChip(sg, name, { color, size });
+    const rr = mk('rect', { x: -c.w / 2 + 6, y: c.h / 2, width: c.w - 12, height: Math.max(4, base - y - c.h / 2), fill: color, 'fill-opacity': .22 }, sg);
+    void rr;
+    return { sg, c, y, x0 };
+  });
+  return Object.assign(g, {
+    items,
+    place(i, x, k) { const it = items[i]; pose(it.sg, x, it.y + 16 * (1 - k), k); return g; },
+  });
+}
+// A whole-number line lo..hi from x0 to x1 at y (ticks, labels, faint dots at the whole numbers); .px(v)
+function wholeLine(p, { x0, x1, y, lo, hi, color = SC.discrete, size = 22 } = {}) {
+  const g = G(p), px = v => x0 + (v - lo) / (hi - lo) * (x1 - x0);
+  path(g, `M${x0 - 20} ${y}H${x1 + 20}`, { stroke: COL.chalk, 'stroke-width': 3 });
+  for (let v = lo; v <= hi; v++) {
+    path(g, `M${px(v)} ${y - 9}V${y + 9}`, { stroke: COL.chalk, 'stroke-width': 3 });
+    mk('circle', { cx: px(v), cy: y, r: 9, fill: color, 'fill-opacity': .35 }, g);
+    T(g, String(v), { x: px(v), y: y + 38, size, fill: SC.dim, anchor: 'middle', weight: 700 });
+  }
+  return Object.assign(g, { px });
+}
+// A smooth ruler from x0 to x1 at y: .set(lo, hi, v) shows the scale lo..hi (fine ticks when zoomed in) and the pointer
+// at v with its reading ("70.52 kg"); every value between is reachable
+function smoothRuler(p, { x0, x1, y, color = SC.continuous, unit = 'kg', size = 20, o = 1 } = {}) {
+  const g = G(p, { o });
+  path(g, `M${x0} ${y}H${x1}`, { stroke: COL.chalk, 'stroke-width': 3 });
+  const tk = path(g, 'M0 0', { stroke: COL.chalk, 'stroke-width': 2 });
+  const labs = Array.from({ length: 16 }, () => T(g, '', { x: x0, y: y + 32, size, fill: SC.dim, anchor: 'middle', weight: 700, o: 0 }));
+  const ptr = G(g, { x: x0, y });
+  path(ptr, 'M0 -4V-58', { stroke: color, 'stroke-width': 4 });
+  path(ptr, 'M0 -2L-13 -22H13Z', { fill: color });
+  const rd = T(ptr, '', { y: -70, size: size + 8, fill: color, anchor: 'middle', weight: 800 });
+  const self = Object.assign(g, {
+    set(lo, hi, v) {
+      lo = Math.round(lo * 1e4) / 1e4; hi = Math.round(hi * 1e4) / 1e4; v = Math.round(v * 1000) / 1000;
+      const span = hi - lo, fine = span <= 1.2, minor = fine ? .01 : .1, major = fine ? .1 : 1, px = u => x0 + (u - lo) / span * (x1 - x0);
+      let d = '';
+      for (let i = Math.ceil(lo / minor - 1e-6); i * minor <= hi + 1e-9; i++) {
+        const u = i * minor, isMaj = Math.abs(u / major - Math.round(u / major)) < 1e-6, half = !isMaj && fine && Math.abs(u / .05 - Math.round(u / .05)) < 1e-6;
+        d += `M${px(u).toFixed(1)} ${y}V${(y - (isMaj ? 22 : half ? 15 : 9)).toFixed(1)}`;
+      }
+      setD(tk, d || 'M0 0');
+      const L = []; for (let i = Math.ceil(lo / major - 1e-6); i * major <= hi + 1e-9; i++) L.push(+(i * major).toFixed(2));
+      labs.forEach((e, j) => { if (j < L.length) { setTxt(e, sFmt(L[j])); pose(e, px(L[j]), y + 32, 1); } else { setTxt(e, ''); pose(e, x0, y + 32, 0); } });
+      const xv = Math.max(x0, Math.min(x1, px(v)));
+      pose(ptr, xv, y);
+      setTxt(rd, sFmt(Math.round(v * 100) / 100) + ' ' + unit);
+      return self;
+    },
+  });
+  return self;
+}
+// A blood-pressure dial (0–300 mmHg) with a cuff beside it; .set(v) the needle
+function bpDial(p, { x, y, r = 140, o = 1 } = {}) {
+  const g = G(p, { x, y, o });
+  mk('circle', { r, fill: SC.paper, stroke: SC.metal, 'stroke-width': 12 }, g);
+  const A = v => (-135 + v / 300 * 270) * Math.PI / 180;
+  let d = ''; for (let v = 0; v <= 300; v += 10) { const a = A(v), r2 = v % 50 ? r - 20 : r - 32; d += `M${((r - 10) * Math.sin(a)).toFixed(1)} ${(-(r - 10) * Math.cos(a)).toFixed(1)}L${(r2 * Math.sin(a)).toFixed(1)} ${(-r2 * Math.cos(a)).toFixed(1)}`; }
+  path(g, d, { stroke: SC.board, 'stroke-width': 3 });
+  [0, 100, 200, 300].forEach(v => { const a = A(v); T(g, String(v), { x: (r - 56) * Math.sin(a), y: -(r - 56) * Math.cos(a) + 7, size: 20, fill: SC.board, anchor: 'middle', weight: 800 }); });
+  T(g, 'mmHg', { y: r * .45, size: 20, fill: '#4a5a70', anchor: 'middle', weight: 800 });
+  const nd = G(g, { r: -135 });
+  path(nd, `M-6 12L0 ${-(r - 26)}L6 12Z`, { fill: SC.outlier });
+  mk('circle', { r: 11, fill: SC.board }, g);
+  return Object.assign(g, { set(v) { const a = Math.round((-135 + v / 300 * 270) * 10) / 10; if (st(nd).r !== a) put(nd, { r: a }); return g; } });
+}
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+// the chart on bed 2's clipboard (the five variables the voice names)
+const CHART = [['Age', '32 years'], ['Gender', 'female'], ['Blood group', 'A+'], ['Blood pressure', '120 mmHg'], ['Weight', '70 kg']];
+const CHART_VARS = ['age', 'gender', 'blood group', 'blood pressure', 'weight'];
+const NOMINAL = [['gender', ['male', 'female']], ['blood group', ['A', 'B', 'AB', 'O']], ['disease status', ['yes', 'no']], ['smoking status', ['yes', 'no']]];
+// the three ordinal ladders: [variable, steps, floor y, x of each step, rise]
+const ORDINAL = [['stage of cancer', ['I', 'II', 'III', 'IV'], 540, [1125, 1225, 1325, 1425], 22],
+  ['degree of anaemia', ['mild', 'moderate', 'severe'], 700, [1130, 1270, 1430], 26],
+  ['social class', ['low', 'middle', 'high'], 850, [1130, 1270, 1425], 22]];
+// the counted things (discrete) and the measured things (continuous), with what each instrument reads
+const COUNTED = [['patients', 'person', 24], ['hospital beds', 'bed', 12], ['deaths', 'calendar', 3], ['family size', 'family', 5]];
+const MEASURED = [['blood pressure', 'cuff', 118.6, 'mmHg'], ['haemoglobin', 'drop', 13.4, 'g/dL'], ['body weight', 'scale', 68.3, 'kg'], ['height', 'ruler', 162.7, 'cm']];
+// the wrap's example per leaf
+const EXAMPLES = { nominal: ['gender'], ordinal: ['stage of cancer'], discrete: ['number of children'], continuous: ['haemoglobin'] };
+
+// the shrunken thread: no sub-labels (they drew at 9 px; each card beneath states the rule at full size), bigger titles
+const THREAD_NODES = S_VARTREE.nodes.map(n => ({ ...n, sub: undefined, size: 32 }));
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A hospital ward and its charts', (m, D) => {
+  const p = panel(0), tW = m('ward'), tC = m('chart'), tT = m('tree');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const wd = ward(W, { x: 800, y: 450, beds: 3, windows: 2 });
+  const [cx, cy] = wd.chart(1);
+  cam.to({ x: cx, y: cy, z: 3.4 }, tC + .1, 1.5);
+  hide(cam.el, tT + .2, .7);
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tC - .3, .5);
+  T(ttl, 'BIOSTATISTICS · CHAPTER 3 · LESSON 1', { x: 800, y: 120, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Variables', { x: 800, y: 205, size: 70, anchor: 'middle', weight: 800 });
+  T(ttl, 'qualitative and quantitative', { x: 800, y: 262, size: 34, fill: SC.dim, anchor: 'middle', weight: 600 });
+  // the bed chart: it grows out of the clipboard the camera pushed into, then shrinks under the tree's root
+  const cw = G(p, { x: 800, y: 450, s: .12, o: 0 });
+  tw(cw, { s: 1, o: 1 }, tC + .9, .9, out);
+  tw(cw, { y: 650, s: .62 }, tT + .1, 1);
+  hide(cw, tT + 3.2, .5);
+  const cb = clipboard(cw, { rows: CHART, title: 'Bed 2', size: 30 });
+  const cbW = cb.row(0)[0] * 2;
+  // its five lines fly into the root "Variable"
+  const fly = CHART_VARS.map((n, i) => {
+    const ry = cb.row(i)[1], lx = -cbW / 2 + 30 + 70;
+    return { c: chipAt(p, n, 0, 0, SC.cream, 22), x0: 800 + .62 * lx, y0: 650 + .62 * ry, t0: tT + 1.2 + .3 * i };
+  });
+  const tr = variableTree(p, { x: 800, y: 380 });
+  // what the tree decides: tables, graphs, tests
+  const use = G(p, { o: 0 }); show(use, tT + 7.4, .5); hide(use, tT + 10.9, .4);
+  graphIcon(use, 'table', { x: 560, y: 650 }); graphIcon(use, 'bar', { x: 800, y: 650 }); statIcon(use, 'checklist', { x: 1040, y: 650, size: 76, color: SC.series[3] });
+  const UT = [tT + 7.6, tT + 8.3, tT + 9.0];
+  const uchips = ['tables', 'graphs', 'tests'].map((n, i) => ({ c: chipAt(use, n, 560 + 240 * i, 735, SC.cream, 24), t0: UT[i] }));
+  const cap = say(p, 'its place on the tree decides what you may use', 800, 830, tT + 5.6, { size: 28, fill: SC.dim, weight: 600 }); hide(cap, tT + 10.9, .4);
+  clockRun(t => {
+    wd.fill(ramp(t, tW - .2, tW + 2.2));
+    cb.fill(ramp(t, tC + 2.4, tC + 6.3));
+    tr.build(ramp(t, tT + .2, tT + .7) / 7 + ramp(t, tT + 3.4, tT + 5) * 6 / 7).focus('root', 1);
+    tr.glow('root', Math.max(.6 * bump(t, tT + 1.9, tT + 3.4), hold(t, tT + 11, D + 2)));
+    fly.forEach(({ c, x0, y0, t0 }) => { const k = io(ramp(t, t0, t0 + .8)); pose(c, lerp(x0, 800, k), lerp(y0, 210, k), ramp(t, t0, t0 + .2) * (1 - ramp(t, t0 + .65, t0 + .8))); });
+    uchips.forEach(({ c, t0 }) => fade(c, ramp(t, t0, t0 + .3)));
+  }, D);
+}],
+
+/* ---------- variable ---------- */
+['variable', 'A variable and its values', (m, D) => {
+  const p = panel(0), tV = m('vary'), tL = m('val'), tP = m('pairs');
+  say(p, 'What is a variable?', 800, 100, .3, { size: 42, weight: 800 });
+  // the definition, then one variable with three patients' values
+  const A = G(p); hide(A, tL - .3, .4);
+  say(A, 'a characteristic, attribute or property', 800, 180, 3.6, { size: 32 });
+  richT(A, [['of a person or an object that can be ', SC.ink], ['measured or classified', SC.sample]], 800, 226, 6.8, { size: 32 });
+  say(A, 'the thing we record', 800, 300, 11.3, { size: 24, fill: SC.dim, weight: 600 });
+  const vAge = chipAt(A, 'age', 700, 350, SC.cream, 28), vGen = chipAt(A, 'gender', 900, 350, SC.cream, 28);
+  const AGES = ['32 years', '57 years', '8 years'], TX = [500, 800, 1100];
+  const toks = TX.map((x, i) => personToken(A, { x, y: 640, h: 130, o: 0 }));
+  const vals = AGES.map((a, i) => chipAt(A, a, TX[i], 520, SC.sample, 26));
+  const links = TX.map(x => path(A, `M700 372L${x} 494`, { stroke: SC.sample, 'stroke-width': 2.5, 'stroke-dasharray': '6 7' }, { d: 0 }));
+  links.forEach((l, i) => draw(l, tV + 1.1 + .3 * i, .5));
+  say(A, 'different patients, different answers', 800, 770, tV + 2.8, { size: 30 });
+  // the variable → value table: three patients as columns
+  const B = G(p, { o: 0 }); show(B, tL, .4);
+  const VX = 380, CX = [720, 960, 1200], RY = [490, 610];
+  const bt = CX.map((x, i) => personToken(B, { x, y: 320, h: 70, o: 0 }));
+  const blab = CX.map((x, i) => say(B, 'patient ' + (i + 1), x, 400, i ? tP + 5.6 : tL + .2, { size: 20, fill: SC.dim }));
+  void blab;
+  say(B, 'variable', VX, 400, tL + .2, { size: 20, fill: SC.dim });
+  const ROWS = [['age', ['32 years', '57 years', '8 years'], tL + 2.8, tL + 4.4], ['gender', ['female', 'male', 'female'], tL + 6.1, tL + 7.6]];
+  const rows = ROWS.map(([v, vs, t0, t1], r) => {
+    const vc = chipAt(B, v, VX, RY[r], SC.cream, 28);
+    const cs = vs.map((s, i) => chipAt(B, s, CX[i], RY[r], SC.sample, 26));
+    const ar = arrowAB(B, [VX + vc.w / 2 + 14, RY[r]], [CX[0] - cs[0].w / 2 - 14, RY[r]], { color: SC.sample, o: 0 });
+    show(ar, t0 + .6, .4);
+    return { vc, cs, t0, t1 };
+  });
+  say(B, 'variable = the question we ask every patient', 800, 730, tP + .3, { size: 28 });
+  richT(B, [['value = ', SC.ink], ['that patient’s answer', SC.sample]], 800, 778, tP + 3.6, { size: 28 });
+  say(B, 'one variable, many values', 800, 850, tP + 5.9, { size: 32, weight: 800, fill: SC.sample });
+  clockRun(t => {
+    pose(vAge, 700, 350 - 16 * (1 - ramp(t, 12.4, 12.8)), ramp(t, 12.4, 12.7));
+    pose(vGen, 900, 350 - 16 * (1 - ramp(t, 13.6, 14)), ramp(t, 13.6, 13.9));
+    vAge.lit(hold(t, tV, tL));
+    toks.forEach((k, i) => fade(k, ramp(t, tV + .2 + .3 * i, tV + .5 + .3 * i)));
+    vals.forEach((c, i) => { const t0 = tV + 1.5 + .3 * i; pose(c, TX[i], 520 - 18 * (1 - out(ramp(t, t0, t0 + .4))), ramp(t, t0, t0 + .25)); });
+    bt.forEach((k, i) => { fade(k, ramp(t, i ? tP + 5.5 : tL + .1, (i ? tP + 5.5 : tL + .1) + .4)); k.look(i ? 'cream' : 'gold', i ? 0 : 1); });
+    rows.forEach(({ vc, cs, t0, t1 }, r) => {
+      pose(vc, VX, RY[r], ramp(t, t0, t0 + .3));
+      cs.forEach((c, i) => { const a = i ? tP + 5.8 + .25 * i + .5 * r : t1; pose(c, CX[i], RY[r] - 16 * (1 - out(ramp(t, a, a + .4))), ramp(t, a, a + .25)); });
+      vc.lit(hold(t, tP + .2, tP + 3.3)); cs[0].lit(hold(t, tP + 3.5, tP + 5.6));
+    });
+  }, D);
+}],
+
+/* ---------- split ---------- */
+['split', 'Qualitative or quantitative', (m, D) => {
+  const p = panel(0), tQ = m('qual'), tN = m('quant'), tX = m('test');
+  const nodes = S_VARTREE.nodes.map(n => (n.id === 'qualitative' ? { ...n, note: 'categories or labels' } : n.id === 'quantitative' ? { ...n, note: 'a quantity or an amount' } : n));
+  const tr = variableTree(p, { x: 800, y: 380, nodes, items: { qualitative: ['gender', 'marital status', 'blood group', 'smoking status'], quantitative: ['age (years)', 'weight (kg)', 'blood pressure (mmHg)', 'blood glucose (mg/dL)'] } });
+  // the test: which group, or how much?
+  richT(p, [['which group?', SC.qualitative], ['   or   ', SC.dim], ['how much?', SC.quantitative]], 800, 668, tX + 1.6, { size: 32, weight: 800 });
+  const pts = [['blood group: A+', SC.qualitative, 700, 470, tX + 6.3], ['weight: 70 kg', SC.quantitative, 900, 1130, tX + 8.3]].map(([s, col, x0, x1, t0]) => {
+    const g = G(p, { x: x0, y: 800, o: 0 });
+    const tk = personToken(g, { y: 10, h: 64 });
+    labelChip(g, s, { y: -58, color: col, size: 20 });
+    return { g, tk, x0, x1, t0, col };
+  });
+  say(p, 'a group → qualitative', 470, 880, tX + 7, { size: 24, fill: SC.qualitative });
+  say(p, 'an amount → quantitative', 1130, 880, tX + 9, { size: 24, fill: SC.quantitative });
+  clockRun(t => {
+    tr.build(ramp(t, .3, .7) / 7 + ramp(t, 1.2, 2.6) * 2 / 7);
+    tr.glow('variable', bump(t, .2, 1.6)).glow('qualitative', hold(t, tQ, tN - .2)).glow('quantitative', hold(t, tN, tX));
+    tr.note('qualitative', ramp(t, tQ + 2.4, tQ + 2.8)).note('quantitative', ramp(t, tN + 3.4, tN + 3.8));
+    tr.items('qualitative', ramp(t, 12.5, 16.6)).items('quantitative', ramp(t, 23.9, 30));
+    pts.forEach(({ g, tk, x0, x1, t0 }) => { pose(g, lerp(x0, x1, io(ramp(t, t0, t0 + 1))), 800, ramp(t, tX + 2.4, tX + 2.9)); tk.lift(bump(t, t0, t0 + 1)); });
+  }, D);
+}],
+
+/* ---------- qual ---------- */
+['qual', 'Nominal and ordinal', (m, D) => {
+  const p = panel(0), tO = m('noorder'), tR = m('ord'), tD = m('order'), tG = m('gap');
+  const th = variableTree(p, { x: 800, y: 165, s: .55, nodes: THREAD_NODES });
+  // nominal: categories with no natural order
+  const NB = G(p, { o: 0 }); show(NB, .3, .5);
+  box(NB, 70, 290, 700, 590, { stroke: SC.nominal });
+  T(NB, 'Nominal', { x: 420, y: 348, size: 38, fill: SC.nominal, anchor: 'middle', weight: 800 });
+  say(NB, 'categories with no natural order', 420, 390, 2.6, { size: 24, fill: SC.dim, weight: 600 });
+  const NT = [6.3, 8.6, 12.3, 14.6], NY = [470, 560, 650, 740];
+  const nom = NOMINAL.map(([v, cats], r) => {
+    const vc = chipAt(NB, v, 0, NY[r], SC.nominal, 22); const vx = 100 + vc.w / 2;
+    let x = 330; const cs = cats.map(c => { const ch = chipAt(NB, c, 0, NY[r], SC.cream, 22); const cxx = r === 1 ? 0 : x + ch.w / 2; x += ch.w + 12; return { ch, x: cxx }; });
+    return { vc, vx, cs, t0: NT[r] };
+  });
+  // blood group slots: equal widths so the chips can swap places
+  const SLOT = i => 330 + 38 + i * 82, ORDERS = [[0, 1, 2, 3], [3, 2, 0, 1], [1, 3, 2, 0], [2, 0, 3, 1]], OT = [tO + .4, tO + 1.8, tO + 3.2];
+  say(NB, 'list them in any order: nothing changes', 420, 825, tO + .6, { size: 22, fill: SC.nominal });
+  say(NB, 'no blood group is higher than another', 420, 860, tO + 3.9, { size: 22, fill: SC.dim, weight: 600 });
+  // ordinal: ordered categories, as ladders
+  const OB = G(p, { o: 0 }); show(OB, tR, .5);
+  box(OB, 830, 290, 700, 590, { stroke: SC.ordinal });
+  T(OB, 'Ordinal', { x: 1180, y: 348, size: 38, fill: SC.ordinal, anchor: 'middle', weight: 800 });
+  say(OB, 'ordered categories: a natural order', 1180, 390, tR + 1, { size: 24, fill: SC.dim, weight: 600 });
+  const RT = [tR + 4.3, tR + 8.3, tR + 12];
+  const lads = ORDINAL.map(([v, steps, base, xs, rise], r) => {
+    const row = G(OB);
+    const vc = chipAt(row, v, 0, base - 30, SC.ordinal, 20); pose(vc, 860 + vc.w / 2, base - 30, 0);
+    const ld = ladder(row, { steps: steps.map((s, i) => [s, xs[i]]), base, rise, size: 20 });
+    return { row, vc, ld, xs, base, t0: RT[r] };
+  });
+  // severity arrow up the anaemia ladder; the unknown gaps
+  const sev = G(OB, { o: 0 }); show(sev, tD + .3, .4);
+  arrowAB(sev, [1110, 628], [1470, 560], { color: SC.ordinal, w: 4 });
+  T(sev, 'more severe', { x: 1475, y: 545, size: 22, fill: SC.ordinal, anchor: 'end', weight: 800 });
+  const gaps = [0, 1].map(() => { const g = G(OB, { o: 0 }); const b = path(g, 'M0 0', { stroke: SC.cream, 'stroke-width': 3 }); const q = T(g, '?', { size: 30, fill: SC.sample, anchor: 'middle', weight: 800 }); return { g, b, q }; });
+  say(OB, 'order, not distance', 1010, 868, tG + 4.4, { size: 24, fill: SC.ordinal });
+  say(OB, 'labels, not amounts', 1370, 868, tG + 8.8, { size: 24, fill: SC.dim });
+  clockRun(t => {
+    th.focus(['variable', 'qualitative', 'nominal', 'ordinal'], 1).glow('nominal', hold(t, .2, tR)).glow('ordinal', hold(t, tR, D + 2));
+    nom.forEach(({ vc, vx, cs, t0 }, r) => {
+      pose(vc, vx, NY[r], ramp(t, t0, t0 + .3));
+      // blood group: the chips trade places in turn
+      let slots = ORDERS[0].map((_, i) => i);
+      if (r === 1) {
+        const pos = ORDERS[0].map((_, c) => { let s = ORDERS[0].indexOf(c); OT.forEach((ot, j) => { const k = io(ramp(t, ot, ot + .9)); s = lerp(s, ORDERS[j + 1].indexOf(c), k); }); return s; });
+        slots = pos;
+      }
+      cs.forEach(({ ch, x }, i) => {
+        const a = t0 + .7 + .3 * i, k = ramp(t, a, a + .3);
+        if (r === 1) { const lift = Math.max(...OT.map(ot => bump(t, ot, ot + .9))) * (i % 2 ? 26 : -26); pose(ch, SLOT(slots[i]), NY[r] + lift - 14 * (1 - k), k); }
+        else pose(ch, x, NY[r] - 14 * (1 - k), k);
+      });
+      vc.lit(r === 1 ? hold(t, tO, tR - .2) : 0);
+    });
+    lads.forEach(({ row, vc, ld, xs, t0 }, r) => {
+      fade(vc, ramp(t, t0, t0 + .3));
+      const anaemia = r === 1, wob = anaemia ? 44 * Math.sin(2 * Math.PI * (t - tG - .6) / 3.4) * hold(t, tG + .6, D - .3, .8) : 0;
+      xs.forEach((x, i) => ld.place(i, anaemia && i === 1 ? x + wob : x, ramp(t, t0 + .5 + .45 * i, t0 + .8 + .45 * i)));
+      fade(row, 1 - .7 * (anaemia ? 0 : ramp(t, tD, tD + .5)));
+      vc.lit(anaemia ? hold(t, tD, D + 2) : 0);
+    });
+    // the two gaps of the anaemia ladder, under its chips, follow the moving middle step
+    const L = lads[1], wob = 44 * Math.sin(2 * Math.PI * (t - tG - .6) / 3.4) * hold(t, tG + .6, D - .3, .8);
+    const X = [L.xs[0], L.xs[1] + wob, L.xs[2]];
+    gaps.forEach(({ g, b, q }, j) => {
+      const xa = X[j] + 8, xb = X[j + 1] - 8, yb = 712;
+      setD(b, `M${xa.toFixed(1)} ${yb - 10}V${yb}H${xb.toFixed(1)}V${yb - 10}`);
+      pose(q, (xa + xb) / 2, yb + 30, 1);
+      fade(g, ramp(t, tG + .3 + .4 * j, tG + .7 + .4 * j));
+    });
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'degree of anaemia', { x: 320, y: 200, size: 32, fill: SC.ordinal, anchor: 'middle', weight: 800 });
+  const ld = ladder(p, { steps: [['mild', 150], ['moderate', 320], ['severe', 490]], base: 620, rise: 80, size: 26 });
+  [0, 1, 2].forEach(i => ld.place(i, ld.items[i].x0, 1));
+  arrowAB(p, [100, 545], [520, 360], { color: SC.ordinal, w: 4 });
+  T(p, 'what kind of variable?', { x: 320, y: 720, size: 26, fill: SC.dim, anchor: 'middle', weight: 700 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-anaemia', prompt: ['A clinic records each patient’s degree of anaemia as mild, moderate or severe. What type of variable is this?'],
+  build: choice([['nominal'], ['ordinal'], ['discrete'], ['continuous']], 1,
+    'Right. The categories have a natural order, mild below moderate below severe, so it is qualitative and ordinal.',
+    ['Nominal categories have no order, like blood groups. Mild, moderate and severe do have an order.', null,
+      'Discrete values are counts, like the number of beds. Mild, moderate and severe are labels, not counts.',
+      'Continuous values are measured on a scale, like weight. These are ordered labels, not measurements.']),
+}], done) }],
+
+/* ---------- disc ---------- */
+['disc', 'Discrete and continuous', (m, D) => {
+  const p = panel(0), tK = m('count'), tF = m('nofrac'), tC = m('cont'), tM = m('meas'), tR = m('frac');
+  const th = variableTree(p, { x: 800, y: 165, s: .55, nodes: THREAD_NODES });
+  // discrete: counted, whole numbers
+  const DB = G(p, { o: 0 }); show(DB, .3, .5);
+  box(DB, 70, 290, 700, 590, { stroke: SC.discrete });
+  T(DB, 'Discrete', { x: 420, y: 348, size: 38, fill: SC.discrete, anchor: 'middle', weight: 800 });
+  say(DB, 'separate values, usually whole numbers', 420, 390, 3.7, { size: 24, fill: SC.dim, weight: 600 });
+  const CT = [tK + 1.8, tK + 3.3, tK + 5.1, tK + 6.4], GX = [130, 450], GY = [470, 580];
+  const cnt = COUNTED.map(([lab, icon, n], i) => {
+    const x = GX[i % 2], y = GY[Math.floor(i / 2)], g = G(DB, { x, y, o: 0 });
+    if (icon === 'person') personToken(g, { x: 30, y: 2, h: 56 }); else statIcon(g, icon, { x: 30, y: 0, size: 60, color: SC.discrete });
+    const rd = readout(g, { x: 80, y: 12, value: 0, size: 44, color: SC.discrete, anchor: 'start' });
+    T(g, lab, { x: 82, y: 46, size: 20, fill: SC.dim, weight: 700 });
+    return { g, rd, n, t0: CT[i] };
+  });
+  // the bed counter: whole steps on a number line
+  const wl = wholeLine(DB, { x0: 140, x1: 700, y: 760, lo: 10, hi: 15 });
+  const mk1 = G(DB, { x: wl.px(10), y: 760, o: 0 });
+  mk('circle', { r: 15, fill: SC.discrete, stroke: COL.chalk, 'stroke-width': 3 }, mk1);
+  const mlab = readout(mk1, { y: -30, value: '', size: 24, color: SC.discrete });
+  const ghost = G(DB, { x: wl.px(12.5), y: 760, o: 0 });
+  mk('circle', { r: 15, fill: 'none', stroke: SC.dim, 'stroke-width': 3, 'stroke-dasharray': '5 5' }, ghost);
+  T(ghost, '12½', { y: -100, size: 24, fill: SC.dim, anchor: 'middle', weight: 800 });
+  const strike = path(ghost, 'M-30 -124L30 -88', { stroke: SC.bad, 'stroke-width': 5 }); put(strike, { o: 0 });
+  say(DB, 'never twelve and a half beds', 420, 860, tF + 4.6, { size: 22, fill: SC.bad });
+  // the marker's value: hops, never slides (whole numbers only)
+  const HOPS = [[3.9, 10, 11], [5.3, 11, 12], [tF + 2.4, 12, 13]];
+  const bedsAt = t => { let v = 10, lift = 0; HOPS.forEach(([t0, a, b]) => { const k = ramp(t, t0, t0 + .45); if (k > 0) v = k < .5 ? a : b; lift = Math.max(lift, bump(t, t0, t0 + .45)); }); return [v, lift, HOPS.reduce((x, [t0, a, b]) => { const k = io(ramp(t, t0, t0 + .45)); return k > 0 ? lerp(a, b, k) : x; }, 10)]; };
+  // continuous: measured, any value in a range
+  const CB = G(p, { o: 0 }); show(CB, tC, .5);
+  box(CB, 830, 290, 700, 590, { stroke: SC.continuous });
+  T(CB, 'Continuous', { x: 1180, y: 348, size: 38, fill: SC.continuous, anchor: 'middle', weight: 800 });
+  say(CB, 'measured: any value in a range, decimals too', 1180, 390, tC + 2.4, { size: 24, fill: SC.dim, weight: 600 });
+  const MT = [tM + .2, tM + 1.9, tM + 3.8, tM + 5.4], HX = [880, 1200];
+  const msr = MEASURED.map(([lab, icon, v, unit], i) => {
+    const x = HX[i % 2], y = GY[Math.floor(i / 2)], g = G(CB, { x, y, o: 0 });
+    statIcon(g, icon, { x: 30, y: 0, size: 60, color: SC.continuous });
+    const rd = readout(g, { x: 74, y: 12, value: 0, dp: 1, size: 34, color: SC.continuous, anchor: 'start', unit: ' ' + unit });
+    T(g, lab, { x: 76, y: 46, size: 20, fill: SC.dim, weight: 700 });
+    return { g, rd, v, t0: MT[i] };
+  });
+  const ru = smoothRuler(CB, { x0: 880, x1: 1480, y: 770, o: 0 });
+  say(CB, 'the only limit: how fine the instrument is', 1180, 860, tR + 9.6, { size: 22, fill: SC.continuous });
+  // the weight on the ruler: a smooth sweep, then 70, 70.5, and 70.52 as the ruler zooms in
+  const KW = [[tC + 3.6, 68], [tC + 6.4, 69.7], [tC + 9.2, 67.9], [tR - 1.6, 69.2], [tR + .3, 68.2], [tR + 2.7, 71.6], [tR + 3.6, 70], [tR + 5.1, 70], [tR + 5.9, 70.5], [tR + 7.2, 70.5], [tR + 8.1, 70.52]];
+  const wAt = t => { if (t <= KW[0][0]) return KW[0][1]; for (let i = 1; i < KW.length; i++) if (t < KW[i][0]) { const a = KW[i - 1], b = KW[i]; return lerp(a[1], b[1], io((t - a[0]) / (b[0] - a[0]))); } return KW[KW.length - 1][1]; };
+  clockRun(t => {
+    th.focus(['variable', 'quantitative', 'discrete', 'continuous'], 1).glow('discrete', hold(t, .2, tC)).glow('continuous', hold(t, tC, D + 2));
+    cnt.forEach(({ g, rd, n, t0 }) => { fade(g, ramp(t, t0, t0 + .3)); rd.set(Math.floor(n * ramp(t, t0 + .2, t0 + 1.2) + 1e-9)); });
+    const [v, lift, vx] = bedsAt(t);
+    pose(mk1, wl.px(vx), 760 - 46 * lift, ramp(t, 2.4, 2.8));
+    mlab.set(v + ' beds');
+    fade(ghost, ramp(t, tF + 3.4, tF + 3.8)); fade(strike, ramp(t, tF + 4.4, tF + 4.7));
+    msr.forEach(({ g, rd, v: v1, t0 }) => { fade(g, ramp(t, t0, t0 + .3)); rd.set(v1); });
+    fade(ru, ramp(t, tC + 3.2, tC + 3.8));
+    const z = io(ramp(t, tR + 6.2, tR + 7.2));
+    ru.set(lerp(67, 70.3, z), lerp(73, 70.7, z), wAt(t));
+  }, D);
+}],
+
+/* ---------- rule ---------- */
+['rule', 'Counted or measured?', (m, D) => {
+  const p = panel(0), tB = m('beds'), tP = m('bp'), tO = m('round');
+  say(p, 'the rule of thumb', 800, 70, .2, { size: 26, fill: SC.dim, weight: 600 });
+  say(p, 'counted → discrete', 430, 130, 3.0, { size: 40, fill: SC.discrete, weight: 800 });
+  say(p, 'measured → continuous', 1160, 130, 5.2, { size: 40, fill: SC.continuous, weight: 800 });
+  // left: twelve beds, numbered as they are counted
+  const L = G(p);
+  const beds = Array.from({ length: 12 }, (_, i) => {
+    const x = 250 + (i % 4) * 120, y = 250 + Math.floor(i / 4) * 105, g = G(L, { x, y });
+    statIcon(g, 'bed', { size: 76, color: SC.discrete });
+    const n = T(g, String(i + 1), { y: 52, size: 22, fill: SC.discrete, anchor: 'middle', weight: 800, o: 0 });
+    return { n, t0: tB + .2 + .16 * i };
+  });
+  const bc = readout(L, { x: 430, y: 610, value: '', size: 44, color: SC.discrete });
+  say(L, 'counted: discrete', 430, 670, tB + 2.2, { size: 28, fill: SC.discrete });
+  // right: a cuff and its dial
+  const R0 = G(p);
+  statIcon(R0, 'cuff', { x: 930, y: 380, size: 120, color: SC.continuous });
+  const dial = bpDial(R0, { x: 1220, y: 380, r: 150 });
+  const bp = readout(R0, { x: 1220, y: 610, value: '', size: 44, color: SC.continuous });
+  say(R0, 'measured: continuous', 1220, 670, tP + 1.6, { size: 28, fill: SC.continuous });
+  // rounded on paper, still a measurement: the true readings near 120
+  const Z = G(p, { o: 0 }); show(Z, tO + 1.6, .5);
+  const zx = v => 900 + (v - 119) / 2 * 640;
+  path(Z, 'M880 790H1560', { stroke: COL.chalk, 'stroke-width': 3 });
+  [119, 119.5, 120, 120.5, 121].forEach(v => { path(Z, `M${zx(v)} ${v % 1 ? 780 : 774}V790`, { stroke: COL.chalk, 'stroke-width': 3 }); if (v % 1 === 0) T(Z, String(v), { x: zx(v), y: 822, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 }); });
+  const TRUE = [119.6, 120.3], tdots = TRUE.map((v, i) => { const g = G(Z, { x: zx(v), y: 790, o: 0 }); mk('circle', { r: 11, fill: SC.continuous }, g); T(g, sFmt(v), { y: -24, size: 22, fill: SC.continuous, anchor: 'middle', weight: 800 }); return { g, t0: tO + 4.6 + .7 * i }; });
+  T(Z, 'written as', { x: 870, y: 732, size: 22, fill: SC.dim, anchor: 'end', weight: 700 });
+  const wr = chipAt(Z, '120 mmHg', 950, 726, SC.cream, 22);
+  say(p, 'still measured: still continuous', 1220, 868, tO + 6.6, { size: 26, fill: SC.continuous });
+  say(p, 'how was it obtained?', 430, 790, tO + 9.6, { size: 30, weight: 800 });
+  say(p, 'not how it was written down', 430, 836, tO + 10.6, { size: 24, fill: SC.dim, weight: 600 });
+  clockRun(t => {
+    let n = 0;
+    beds.forEach(({ n: e, t0 }) => { const k = ramp(t, t0, t0 + .15); fade(e, k); if (k >= 1) n++; });
+    bc.set(n ? n + (n === 1 ? ' bed' : ' beds') : '');
+    fade(L, 1 - .6 * ramp(t, tP, tP + .5) + .6 * ramp(t, tO + 9.2, tO + 9.7));
+    fade(R0, .45 + .55 * ramp(t, tP, tP + .5));
+    const v = 120 * io(ramp(t, tP + .3, tP + 1.5)) + (bump(t, tO + 4.4, tO + 5.2) * -.4 + bump(t, tO + 5.1, tO + 5.9) * .3);
+    dial.set(v);
+    bp.set(t < tP + .3 ? '' : Math.round(120 * io(ramp(t, tP + .3, tP + 1.5))) + ' mmHg');
+    tdots.forEach(({ g, t0 }) => fade(g, ramp(t, t0, t0 + .3)));
+    fade(wr, 1); wr.lit(hold(t, tO + 1.8, tO + 4.3));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'counted or measured?', { x: 320, y: 150, size: 32, anchor: 'middle', weight: 800 });
+  [['bed', 'beds', 'counter'], ['scale', 'weight'], ['drop', 'glucose'], ['ruler', 'height']].forEach(([ic, lab], i) => {
+    const x = 190 + (i % 2) * 260, y = 330 + Math.floor(i / 2) * 250;
+    statIcon(p, ic, { x, y, size: 110, color: i ? SC.continuous : SC.discrete });
+    T(p, lab, { x, y: y + 92, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+  });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-discrete', prompt: ['Which of these variables is discrete?'],
+  build: choice([['body weight'], ['number of hospital beds'], ['blood glucose'], ['height']], 1,
+    'Right. Beds are counted in whole numbers: twelve or thirteen, never twelve and a half.',
+    ['Body weight is measured on a scale and can take decimals: continuous.', null,
+      'Blood glucose is measured by a test, any value in a range: continuous.',
+      'Height is measured with a ruler, so it is continuous.']),
+}], done) }],
+
+/* ---------- wrap ---------- */
+['wrap', 'The variable tree', (m, D) => {
+  const p = panel(0), tL = m('ql'), tN = m('qn'), tF = m('four'), tE = m('ex'), tX = m('next');
+  say(p, 'The variable tree', 800, 70, .2, { size: 34, weight: 800 });
+  const tr = variableTree(p, { x: 800, y: 360, items: EXAMPLES });
+  const LEAVES = ['nominal', 'ordinal', 'discrete', 'continuous'], ET = [tE, tE + 1.45, tE + 3.5, tE + 5.5];
+  const nums = LEAVES.map((id, i) => {
+    const [x, y] = tr.pt(id, 'l'), [, yt] = tr.pt(id, 't'), g = G(p, { x: x + 4, y: yt + 2, o: 0 });
+    mk('circle', { r: 20, fill: SC[id] }, g); T(g, String(i + 1), { y: 8, size: 24, fill: SC.board, anchor: 'middle', weight: 800 });
+    void y;
+    return g;
+  });
+  // walk a new variable down the tree: blood pressure → quantitative → continuous
+  const [rx, rb] = tr.pt('variable', 'b'), [qx, qt] = tr.pt('quantitative', 't'), [, qb] = tr.pt('quantitative', 'b'), [cx, ct] = tr.pt('continuous', 't');
+  const WALK = [[rx, (rb + qt) / 2], [qx, (rb + qt) / 2], [qx, qt + 30], [qx, qb + 4], [qx, (qb + ct) / 2], [cx, (qb + ct) / 2], [cx, ct - 3]];
+  const walker = G(p, { o: 0 });
+  mk('circle', { r: 12, fill: SC.sample, stroke: SC.board, 'stroke-width': 3 }, walker);
+  const wchip = labelChip(p, 'a new variable: blood pressure?', { x: 1170, y: 190, color: SC.sample, size: 20, o: 0 });
+  const tri = studyTriangle(p, { x: 520, y: 765, s: .5, o: 0 }); show(tri, tX + .2, .6);
+  richT(p, [['lesson two: ', SC.dim], ['what role does a variable play?', SC.ink]], 860, 775, tX + .8, { size: 26, anchor: 'start' });
+  clockRun(t => {
+    tr.build(ramp(t, .3, .8) / 7 + ramp(t, 2.1, 3.4) * 2 / 7 + ramp(t, tL + .3, tL + 2.4) * 2 / 7 + ramp(t, tN + .3, tN + 2.4) * 2 / 7);
+    tr.glow(['qualitative', 'nominal', 'ordinal'], hold(t, tL + .2, tN)).glow(['quantitative', 'discrete', 'continuous'], hold(t, tN + .2, tF));
+    LEAVES.forEach((id, i) => { tr.glow(id, Math.max(hold(t, tF, tE + .2), hold(t, ET[i], ET[i] + 1.4))); tr.items(id, ramp(t, ET[i], ET[i] + .4)); });
+    tr.glow('continuous', Math.max(hold(t, tF, tE + .2), hold(t, ET[3], ET[3] + 1.4), hold(t, 29.4, tX + .4)));
+    nums.forEach((g, i) => fade(g, ramp(t, tF + .1 + .3 * i, tF + .4 + .3 * i)));
+    // the walk: along the tree's lines, by length
+    const k = io(ramp(t, 25.6, 29.4)), segs = WALK.slice(1).map((q, i) => Math.hypot(q[0] - WALK[i][0], q[1] - WALK[i][1])), tot = segs.reduce((a, b) => a + b, 0);
+    let d = k * tot, j = 0; while (j < segs.length - 1 && d > segs[j]) { d -= segs[j]; j++; }
+    const f = segs[j] ? Math.min(1, d / segs[j]) : 1, wx = lerp(WALK[j][0], WALK[j + 1][0], f), wy = lerp(WALK[j][1], WALK[j + 1][1], f);
+    pose(walker, wx, wy, ramp(t, 25.3, 25.7) * (1 - ramp(t, tX - .2, tX + .3))); fade(wchip, ramp(t, 25.2, 25.6) * (1 - ramp(t, tX - .2, tX + .3)));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  const mini = (g, ids, x, y, s, extra = {}) => flowDiagram(g, { x, y, s, nodes: S_VARTREE.nodes.filter(n => ids.includes(n.id)).map(n => ({ ...n, ...(extra[n.id] || {}) })), edges: S_VARTREE.edges.filter(([a, b]) => ids.includes(a) && ids.includes(b)) });
+  at('ord', g => {
+    frame(g);
+    T(g, 'stage of cancer', { x: 1270, y: 200, size: 32, fill: SC.ordinal, anchor: 'middle', weight: 800 });
+    const ld = ladder(g, { steps: [['I', 1100], ['II', 1215], ['III', 1330], ['IV', 1445]], base: 600, rise: 70, size: 28 });
+    [0, 1, 2, 3].forEach(i => ld.place(i, ld.items[i].x0, 1));
+    cap(g, 'which type of variable?');
+  });
+  at('nom', g => {
+    frame(g);
+    mini(g, ['qualitative', 'nominal', 'ordinal'], 1270, 440, 1, { qualitative: { x: 0, y: -150 }, nominal: { x: -140, y: 30, w: 250 }, ordinal: { x: 140, y: 30, w: 250 } });
+    cap(g, 'which one has no natural order?');
+  });
+  at('branch', g => {
+    frame(g);
+    T(g, 'Variable', { x: 1270, y: 200, size: 34, anchor: 'middle', weight: 800 });
+    [['Qualitative', 'which group?', SC.qualitative, 1135], ['Quantitative', 'how much?', SC.quantitative, 1405]].forEach(([a, b, c, x]) => {
+      box(g, x - 120, 330, 240, 110, { stroke: c });
+      T(g, a, { x, y: 380, size: 28, anchor: 'middle', weight: 800 });
+      T(g, b, { x, y: 418, size: 22, fill: c, anchor: 'middle', weight: 700 });
+      path(g, `M1270 222V280H${x}V326`, { stroke: SC.dim, 'stroke-width': 3 });
+    });
+    cap(g, 'a group, or an amount?');
+  });
+  at('count', g => {
+    frame(g);
+    statIcon(g, 'calendar', { x: 1270, y: 240, size: 110, color: SC.discrete });
+    T(g, 'deaths on a ward, one month', { x: 1270, y: 345, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+    const wl = wholeLine(g, { x0: 1060, x1: 1480, y: 520, lo: 0, hi: 5 });
+    mk('circle', { cx: wl.px(3), cy: 520, r: 16, fill: SC.discrete, stroke: COL.chalk, 'stroke-width': 3 }, g);
+    T(g, '3 deaths', { x: wl.px(3), y: 480, size: 24, fill: SC.discrete, anchor: 'middle', weight: 800 });
+    cap(g, 'counted or measured?');
+  });
+  at('cont', g => {
+    frame(g);
+    statIcon(g, 'scale', { x: 1270, y: 240, size: 110, color: SC.continuous });
+    smoothRuler(g, { x0: 1050, x1: 1490, y: 560 }).set(70.3, 70.7, 70.52);
+    cap(g, 'between any two values, another');
+  });
+  at('cm', g => {
+    frame(g);
+    [['bed', 'counted', SC.discrete, 1135], ['ruler', 'measured', SC.continuous, 1405]].forEach(([ic, lab, c, x]) => {
+      statIcon(g, ic, { x, y: 360, size: 130, color: c });
+      T(g, lab, { x, y: 480, size: 28, fill: c, anchor: 'middle', weight: 800 });
+    });
+    cap(g, 'counted or measured?');
+  });
+  at('leaf', g => {
+    frame(g);
+    flowDiagram(g, { x: 1270, y: 380, s: .42, nodes: S_VARTREE.nodes.map(n => ({ ...n, sub: undefined, size: 40 })), edges: S_VARTREE.edges });
+    labelChip(g, 'social class: low · middle · high', { x: 1270, y: 610, color: SC.cream, size: 22 });
+    T(g, '?', { x: 1270, y: 680, size: 44, fill: SC.sample, anchor: 'middle', weight: 800 });
+    cap(g, 'which leaf?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('ord');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-ord', prompt: ['Stage of cancer (I, II, III, IV) is which type of variable?'],
+    build: withPic('ord', choice([['nominal'], ['discrete'], ['ordinal'], ['continuous']], 2,
+      'Right. The stages are ordered categories: stage IV is more advanced than stage I. Qualitative, ordinal.',
+      ['Nominal categories have no order. Cancer stages run in a natural order, I to IV.',
+        'Discrete values are counts. Stage II is a label for how far a cancer has spread, not two of something.', null,
+        'Continuous values are measured on a scale. A stage is an ordered label.'])) },
+  { id: 'p-nom', prompt: ['Which of these variables is nominal?'],
+    build: withPic('nom', choice([['degree of anaemia'], ['number of beds'], ['blood pressure'], ['blood group']], 3,
+      'Right. A, B, AB and O are categories with no natural order: no blood group is higher than another.',
+      ['Degree of anaemia has an order (mild, moderate, severe), so it is ordinal.',
+        'The number of beds is a count, so it is quantitative and discrete.',
+        'Blood pressure is measured with a cuff, so it is quantitative and continuous.', null])) },
+  { id: 'p-grid1', prompt: ['Qualitative or quantitative?'],
+    build: withPic('branch', grid([
+      { parts: ['gender'], ans: ['l'], why: 'A category.' },
+      { parts: ['weight'], ans: ['n'], why: 'An amount, in kg.' },
+      { parts: ['smoking status'], ans: ['l'], why: 'Yes or no: a group.' },
+    ], [['l', 'qualitative', null, 'L'], ['n', 'quantitative', null, 'N']], { multi: false, text: true })) },
+  { id: 'p-count', prompt: ['The number of deaths on a ward in a month is…'],
+    build: withPic('count', choice([['continuous'], ['discrete'], ['ordinal'], ['nominal']], 1,
+      'Right. Deaths are counted in whole numbers, so the variable is quantitative and discrete.',
+      ['Continuous values are measured and can take decimals. Deaths are counted: 3, never 3.4.', null,
+        'Ordinal variables are ordered categories, like mild, moderate, severe. This is a count.',
+        'Nominal variables are unordered categories. A count of deaths is a number.'])) },
+  { id: 'p-cont', prompt: ['Which statement about continuous variables is true?'],
+    build: withPic('cont', choice([['They are measured and can take decimals.'], ['They are counted in whole numbers.'], ['They are labels with no order.'], ['They are ranked categories.']], 0,
+      'Right. A continuous variable is measured with a scale or an instrument, and any value in a range is possible.',
+      [null, 'Counted in whole numbers describes discrete variables, like the number of beds.',
+        'Labels with no order describe nominal variables, like blood group.',
+        'Ranked categories describe ordinal variables, like the stage of cancer.'])) },
+  { id: 'p-grid2', prompt: ['Discrete or continuous?'],
+    build: withPic('cm', grid([
+      { parts: ['number of children'], ans: ['d'], why: 'Counted.' },
+      { parts: ['haemoglobin'], ans: ['c'], why: 'Measured by a test.' },
+      { parts: ['family size'], ans: ['d'], why: 'Whole people.' },
+      { parts: ['height'], ans: ['c'], why: 'Measured with a ruler.' },
+    ], [['d', 'discrete', null, 'D'], ['c', 'continuous', null, 'C']], { multi: false, text: true })) },
+  { id: 'p-leaf', prompt: ['Social class is recorded as low, middle or high. Which leaf of the tree is it?'],
+    build: withPic('leaf', choice([['qualitative, nominal'], ['qualitative, ordinal'], ['quantitative, discrete'], ['quantitative, continuous']], 1,
+      'Right. Low, middle and high are categories with a natural order: qualitative, ordinal.',
+      ['Nominal categories have no order, but low, middle and high do.', null,
+        'Discrete values are counts. Low, middle and high are labels, not counts.',
+        'Continuous values are measured. Social class here is an ordered label.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

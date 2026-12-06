@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 9, Lesson 3: Exploratory Graphs and Choosing a Graph — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 9 (Graphs), lesson 3: the ward clipboard and the chapter's graph gallery with its eighth type,
+// the exploratory graphs; slide 20's park ages as a stem-and-leaf plot (split, drop, sort, shape) and its key; check 1;
+// a box plot built from the same ages (halves quartiles, as chapter 7 lesson 2; no quartile numbers printed); check 2;
+// slide 21's four patient groups side by side; line charts (cholera, two cities' rainfall); slide 23's table for choosing
+// a graph; wrap on the gallery; practice from slides 24–27. Plan, errata and beats: books/biostatistics/chapters/chapter-09/lesson-03.md.
+const CHAPTER = { number: 903, label: '9, lesson 3', title: 'Exploratory Graphs and Choosing a Graph', minutes: 7, language: 'en', lead: false, next: '../../chapter-10/lesson-01/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+function pose(e, x, y, o) {
+  const s = st(e), X = r1(x), Y = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (s.x !== X || s.y !== Y || s.o !== O) put(e, { x: X, y: Y, o: O });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+function setD(e, d) { if (e._d !== d) { e.setAttribute('d', d); e._d = d; } return e; }
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+const bracketD = (xa, xb, y, dir = 1, tip = 14) => `M${r1(xa)} ${r1(y + dir * tip)}V${r1(y)}H${r1(xb)}V${r1(y + dir * tip)}`;
+const growBracket = (xa, xb, y, k, dir = 1) => (k <= 0 ? 'M0 0' : bracketD(lerp((xa + xb) / 2, xa, k), lerp((xa + xb) / 2, xb, k), y, dir));
+const txt = (p, s, x, y, o = {}) => T(p, s, { x, y, size: 24, anchor: 'middle', weight: 700, fill: COL.chalk, ...o });
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const AGES = [15, 1, 28, 7, 5, 33, 41, 4, 10, 35, 24, 2, 32, 6, 11, 4, 12, 5, 37, 30];   // slide 20: ages at a park (years)
+const SORTED = sSorted(AGES), N = AGES.length;
+const QA = sQuartiles(AGES, 'halves'), MED = QA.q2, MIN = sMin(AGES), MAX = sMax(AGES);
+const KEYV = 37, stemOf = v => Math.floor(v / 10), leafOf = v => v % 10;
+const THIRTIES = AGES.filter(a => stemOf(a) === 3).length;
+// slide 21 (read off the figure, approximate): four patient types
+const GROUPS = [
+  { label: 'New', n: 587, five: { min: 10, q1: 25, med: 35, q3: 46, max: 75 }, out: [90], color: SC.series[0] },
+  { label: 'Failure', n: 51, five: { min: 15, q1: 35, med: 40, q3: 50, max: 70 }, color: SC.series[1] },
+  { label: 'Relapsed', n: 105, five: { min: 16, q1: 28, med: 37, q3: 50, max: 70 }, color: SC.series[2] },
+  { label: 'TAI', n: 32, five: { min: 20, q1: 30, med: 38, q3: 48, max: 61 }, color: SC.series[3] },
+];
+const MEDS = GROUPS.map(g => g.five.med), MED_LO = sMin(MEDS), MED_HI = sMax(MEDS);
+// slide 22 (approximate): cholera cases every twenty years; average monthly rainfall of two cities
+const YEARS = [1900, 1920, 1940, 1960, 1980, 2000], CHOLERA = [3500, 6000, 2400, 1000, 200, 0];
+const PEAK = CHOLERA.indexOf(sMax(CHOLERA));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const CITY1 = [5.0, 3.8, 3.0, 2.4, 1.6, 1.4, 1.0, 1.4, 1.6, 2.4, 4.3, 5.0], CITY2 = [2.2, 1.6, 2.0, 1.0, 0.5, 0.25, 0.1, 0.25, 0.4, 0.6, 0.5, 0.5];
+const DRY = CITY1.indexOf(sMin(CITY1));
+// slide 24 (Q1): deaths by cause, % of males and of females
+const MALES = [82.1, 11.6, 3.1, 3.2], FEMALES = [47.5, 41.2, 5.4, 5.9], CAUSES = ['Unintentional injuries', 'Homicide', 'Suicide', 'Other'];
+// slide 25 (Q3), redrawn: serum potassium of men (made-up counts with the slide's shape: peak near 4.2, right tail)
+const K_START = 3.4, K_W = .2, K_COUNTS = [40, 180, 520, 760, 610, 380, 220, 130, 80, 45, 25, 12];
+// slide 26 (Q4): six patients' glucose (mg/dL)
+const GLU = [423, 369, 387, 411, 393, 440];
+const f = v => sFmt(v);
+
+/* ---------- page-local pieces ---------- */
+// the five-value markers, guides and dots of the park box plot share this scale (the kit boxPlot's own px)
+const BX = { x: 800, y: 560, w: 1200, min: 0, max: 45, bh: 90 };
+const bpx = v => BX.x - BX.w / 2 + (v - BX.min) / (BX.max - BX.min) * BX.w;
+// the gallery's tiles spread a little so a tag fits under the top row
+const galleryNodes = notes => S_GALLERY.nodes.map(n => ({ ...n, y: n.y < 0 ? -135 : 135, label: n.id === 'exploratory' ? 'Exploratory graphs' : n.label, ...(notes ? { note: notes[n.id] } : {}) }));
+const NOTES = { pie: 'categories, shares', cartogram: 'places on a map', scatter: 'two quantities', bar: 'discrete, categories', histogram: 'continuous', polygon: 'continuous', smooth: 'continuous', exploratory: 'order, spread, time' };
+// three small graph icons with names in a row (the exploratory graphs)
+function threeIcons(p, y, { x = 800, gap = 330 } = {}) {
+  return [['stem', 'stem-and-leaf'], ['box', 'box plot'], ['line', 'line chart']].map(([k, name], i) => {
+    const g = G(p, { x: x + (i - 1) * gap, y, o: 0 });
+    path(g, `M-90 -58H90V44H-90Z`, { fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2.5 });
+    graphIcon(g, k, { y: -8, w: 130, h: 80, color: SC.graphs });
+    T(g, name, { x: 0, y: 80, size: 22, anchor: 'middle', weight: 800, fill: COL.chalk });
+    return g;
+  });
+}
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'Exploratory graphs', (m, D) => {
+  const p = panel(0), tW = m('ward'), tG = m('gallery'), tE = m('eighth'), tGo = m('goal');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const room = G(W);
+  ward(room, { x: 800, y: 450, beds: 4 });
+  const rowsOf = [0, 1, 2, 3].map(r => [AGES.slice(r * 5, r * 5 + 5).join('    '), '']);
+  const clip = clipboard(room, { x: 1180, y: 470, rows: rowsOf, title: 'Raw numbers', size: 24, o: 0 });
+  cam.to({ x: 1100, y: 450, z: 1.35 }, tW + .3, 3);
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tW - .3, .5);
+  box(ttl, 230, 700, 1140, 160, { fill: SC.board, stroke: SC.cardEdge });
+  T(ttl, 'BIOSTATISTICS · CHAPTER 9 · LESSON 3', { x: 800, y: 752, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Exploratory Graphs and Choosing a Graph', { x: 800, y: 816, size: 46, anchor: 'middle', weight: 800 });
+  const gal = graphGallery(p, { x: 800, y: 370, s: .8, nodes: galleryNodes(), dimTo: .4, o: 0 });
+  const icons = threeIcons(p, 730);
+  const goal = labelChip(p, 'which graph for the job?', { x: 800, y: 850, color: SC.sample, size: 26, o: 0 });
+  clockRun(t => {
+    fade(clip, ramp(t, tW + .2, tW + .8));
+    for (let r = 0; r < 4; r++) clip.hiRow(r, bump(t, tW + 3.2 + r * .7, tW + 4.4 + r * .7));
+    fade(room, 1 - ramp(t, tG, tG + .7));
+    fade(gal, ramp(t, tG + .2, tG + .8));
+    // the seven named in turn, then dimmed; the eighth lights
+    gal.build(lerp(0, 7 / 8, ramp(t, tG + .6, tG + 9.6)) + ramp(t, tE + .1, tE + .8) / 8);
+    gal.states({ exploratory: 'lit' }, ramp(t, tE + .6, tE + 1.4), 'dim');
+    icons.forEach((g, i) => fade(g, ramp(t, tE + 3.2 + i * 1.5, tE + 3.7 + i * 1.5)));
+    fade(goal, ramp(t, tGo + .2, tGo + .7));
+  }, D);
+}],
+
+/* ---------- stem ---------- */
+['stem', 'Stem and leaf', (m, D) => {
+  const p = panel(0), tS = m('split'), tR = m('rows'), tO = m('sort'), tT = m('turn');
+  const SLX = 560, SLY = 330, SS = 1.3;
+  txt(p, 'Ages of 20 people at a park (years)', 650, 130, { size: 28, weight: 800 });
+  const sl = stemLeaf(p, { x: SLX, y: SLY, s: SS, values: AGES, keyValue: KEYV, unit: 'years', o: 0 });
+  show(sl, .2, .6);
+  // the split: 28, then 7
+  const chipAt = i => [SLX + SS * ((i % 10 - 4.5) * 64 + 68), SLY + SS * (-60 - (1 - Math.floor(i / 10)) * 46)];
+  const demo = [[AGES.indexOf(28), 300, tS + 6.4], [AGES.indexOf(7), 450, tS + 9.3]].map(([i, y, t0]) => {
+    const v = AGES[i], card = G(p, { o: 0 });
+    path(card, 'M-50 -36H50V36H-50Z', { fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2.5 });
+    T(card, String(v), { x: 0, y: 16, size: 44, anchor: 'middle', weight: 800, fill: COL.chalk });
+    const st1 = T(p, String(stemOf(v)), { x: 0, y: 0, size: 52, anchor: 'middle', weight: 800, fill: SC.sample, o: 0 });
+    const lf = T(p, String(leafOf(v)), { x: 0, y: 0, size: 52, anchor: 'middle', weight: 800, fill: SC.graphs, o: 0 });
+    return { i, y, t0, card, st1, lf };
+  });
+  // the raw list read aloud: a gold ring round each number the voice names (fifteen, one, twenty-eight, seven,
+  // five), a wave over the rest at "and so on", a fainter wave at "order the data", then each stem row at "display it"
+  const cue0 = (window.TIMINGS?.stem?.cues) || [];
+  const wAt = word => { const j = cue0.findIndex(c => c[1].includes(word)); if (j < 0) return 0; const s0 = cue0[j][0], e = j + 1 < cue0.length ? cue0[j + 1][0] : D, tx = cue0[j][1]; return Math.round((s0 + (e - s0 - .4) * tx.indexOf(word) / tx.length) * 100) / 100; };
+  const TW = ['fifteen', 'one, twenty', 'twenty-eight', 'seven, five', 'five, and'].map(wAt), tSo = wAt('and so on'), tOr = wAt('order the data'), tDi = wAt('display it');
+  const NST = Math.floor(Math.max(...AGES) / 10) + 1;
+  const rings = AGES.map((_, i) => { const [x, y] = chipAt(i); const r = mk('rect', { x: -38, y: -25, width: 76, height: 52, rx: 10, fill: SC.sample, 'fill-opacity': .14, stroke: SC.sample, 'stroke-width': 3 }, p); put(r, { x: r1(x), y: r1(y), o: 0 }); return r; });
+  const lab = G(p, { o: 0 });
+  T(lab, 'stem', { x: 1180, y: 362, size: 22, anchor: 'middle', weight: 800, fill: SC.sample });
+  T(lab, 'leaf', { x: 1320, y: 362, size: 22, anchor: 'middle', weight: 800, fill: SC.graphs });
+  const d1 = txt(p, 'stem = all digits but the last', 1250, 570, { fill: SC.sample, o: 0 });
+  const d2 = txt(p, 'leaf = the last digit', 1250, 612, { fill: SC.graphs, o: 0 });
+  const c1 = labelChip(p, 'rows read like bars', { x: 1220, y: 430, color: SC.graphs, size: 24, o: 0 });
+  const c2 = labelChip(p, 'most are children', { x: 1220, y: 360, color: SC.sample, size: 24, o: 0 });
+  const c3 = labelChip(p, 'every value kept', { x: 1220, y: 500, color: SC.median, size: 24, o: 0 });
+  clockRun(t => {
+    sl.drop(ramp(t, tR + 2, tR + 11)).sort(ramp(t, tO + .3, tO + 2.6)).shape(ramp(t, tT + .3, tT + 1.3))
+      .row(0, Math.max(bump(t, tR + 4.8, tR + 12.4), bump(t, tDi, tDi + 1))).key(ramp(t, tT + 7, tT + 7.6));
+    for (let r = 1; r < NST; r++) sl.row(r, bump(t, tDi + .3 * r, tDi + .3 * r + 1));
+    rings.forEach((rg, i) => fade(rg, Math.max(i < 5 ? hold(t, TW[i] - .1, tSo + .6 + .1 * i, .25) : bump(t, tSo + .1 * (i - 5), tSo + .1 * (i - 5) + .9), .6 * bump(t, tOr + .07 * i, tOr + .07 * i + .8))));
+    demo.forEach((d, j) => {
+      const [ax, ay] = chipAt(d.i), kin = io(ramp(t, tS + .3 + j * 9, tS + 1.3 + j * 9));
+      const ko = 1 - ramp(t, d.t0, d.t0 + .3), gone = 1 - ramp(t, tR - .6, tR - .1);
+      pose(d.card, lerp(ax, 1250, kin), lerp(ay, d.y, kin), ramp(t, tS + .3 + j * 9, tS + .6 + j * 9) * ko);
+      const ks = io(ramp(t, d.t0 + .3, d.t0 + 1.2)), ok = ramp(t, d.t0 + .3, d.t0 + .6) * gone;
+      pose(d.st1, 1250 - lerp(18, 70, ks), d.y + 18, ok); pose(d.lf, 1250 + lerp(18, 70, ks), d.y + 18, ok);
+    });
+    fade(lab, ramp(t, demo[0].t0 + 1, demo[0].t0 + 1.4) * (1 - ramp(t, tR - .6, tR - .1)));
+    fade(d1, ramp(t, tS + 1.8, tS + 2.3) * (1 - ramp(t, tR - .6, tR - .1)));
+    fade(d2, ramp(t, tS + 4.6, tS + 5.1) * (1 - ramp(t, tR - .6, tR - .1)));
+    fade(c1, ramp(t, tT + .6, tT + 1.1)); fade(c2, ramp(t, tT + 2.8, tT + 3.3)); fade(c3, ramp(t, tT + 7, tT + 7.5));
+  }, D);
+}],
+
+/* ---------- key ---------- */
+['key', 'The key', (m, D) => {
+  const p = panel(0), tC = m('count');
+  const SLX = 560, SLY = 330, SS = 1.3;
+  txt(p, 'Ages of 20 people at a park (years)', 650, 130, { size: 28, weight: 800 });
+  const sl = stemLeaf(p, { x: SLX, y: SLY, s: SS, values: AGES, keyValue: KEYV, unit: 'years' });
+  sl.shape(0).key(1);
+  const leafXY = (stem, slot) => [SLX + SS * (26 + 34 * (slot + .5)), SLY + SS * (stem + .5) * 46];
+  const kc = G(p, { o: 0 });
+  path(kc, 'M1100 270H1500V348H1100Z', { fill: SC.card, stroke: SC.sample, 'stroke-width': 3 });
+  T(kc, `stem ${stemOf(KEYV)} | leaf ${leafOf(KEYV)} = ${KEYV} years`, { x: 1300, y: 320, size: 28, anchor: 'middle', weight: 800, fill: COL.chalk });
+  const top = SORTED[N - 1];
+  const r4 = labelChip(p, `${stemOf(top)} | ${leafOf(top)} = ${top} years: one person`, { x: 1250, y: 400, color: SC.graphs, size: 24, o: 0 });
+  const cnt = readout(p, { x: 1250, y: 500, label: 'people = ', value: 0, size: 32, color: COL.chalk, o: 0 });
+  const mm = txt(p, `smallest ${f(MIN)} year · largest ${f(MAX)} years`, 1250, 580, { o: 0 });
+  const md = labelChip(p, `median = (${SORTED[N / 2 - 1]} + ${SORTED[N / 2]}) ÷ 2 = ${f(MED)} years`, { x: 1250, y: 660, color: SC.median, size: 24, o: 0 });
+  const rings = [[0, 0], [stemOf(MAX), 0]].map(([s1, sl1]) => { const [x, y] = leafXY(s1, sl1); const c = mk('circle', { cx: r1(x), cy: r1(y), r: 24, fill: 'none', stroke: SC.range, 'stroke-width': 3.5 }, p); put(c, { o: 0 }); return c; });
+  // the median falls between the 10th and 11th ordered values: row 1, between its leaves 1 and 2
+  const [mx, my] = leafXY(stemOf(SORTED[N / 2 - 1]), 1.5);
+  const ml = path(p, `M${r1(mx)} ${r1(my - 30)}V${r1(my + 30)}`, { stroke: SC.median, 'stroke-width': 5 }); put(ml, { o: 0 });
+  clockRun(t => {
+    fade(kc, ramp(t, 2.6, 3.1));
+    sl.row(3, bump(t, 2.8, 8)).row(4, ramp(t, 8.2, 8.7) * (1 - ramp(t, tC - .3, tC)));
+    fade(r4, ramp(t, 9.6, 10.1));
+    fade(cnt, ramp(t, tC + .2, tC + .6)); cnt.set(Math.round(lerp(0, N, ramp(t, tC + .3, tC + 2.8))));
+    fade(mm, ramp(t, tC + 3.4, tC + 3.9)); rings.forEach(c => fade(c, ramp(t, tC + 3.4, tC + 3.9)));
+    fade(md, ramp(t, tC + 8.6, tC + 9.1)); fade(ml, ramp(t, tC + 7.2, tC + 7.7));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  txt(p, 'the park ages', 320, 250, { fill: SC.dim });
+  stemLeaf(p, { x: 150, y: 330, s: 1.1, values: AGES, keyValue: KEYV, unit: 'years' }).list(0).key(1).row(4, 1);
+}, { ask: done => quiz(SIDE, [{
+    id: 'c-key', prompt: [`With the key ${stemOf(KEYV)} | ${leafOf(KEYV)} = ${KEYV}, what age does the row ${stemOf(MAX)} | ${leafOf(MAX)} stand for?`],
+    build: choice([[`${stemOf(MAX)}.${leafOf(MAX)}`], [`${leafOf(MAX)}${stemOf(MAX)}`], [String(MAX)], [String(stemOf(MAX) + leafOf(MAX))]], 2,
+      `Right. Stem ${stemOf(MAX)} (the tens), leaf ${leafOf(MAX)} (the last digit): ${MAX} years.`,
+      ['The key has no decimal point: the leaf is the last digit.', 'Stem first, leaf last: that reads them the wrong way round.', null,
+        'That adds the digits. Write the stem, then the leaf.']),
+  }], done) }],
+
+/* ---------- box ---------- */
+['box', 'The box plot', (m, D) => {
+  const p = panel(0), tB = m('build'), tX = m('box'), tL = m('line'), tW = m('whisk'), tK = m('skew');
+  T(p, 'Box-and-whisker plot (box plot)', { x: 800, y: 86, size: 40, anchor: 'middle', weight: 800, fill: COL.chalk });
+  const sub = txt(p, 'a graph based on percentiles', 800, 128, { fill: SC.dim, o: 0 }); show(sub, 4.4, .4);
+  const words = [['median', SC.median, 6.9], ['interquartile range', SC.iqr, 8.3], ['smallest and largest', SC.range, 10.4]]
+    .map(([s, c, t0], i) => { const e = labelChip(p, s, { x: 480 + i * 320, y: 182, color: c, size: 22, o: 0 }); show(e, t0, .4); return e; });
+  void words;
+  const bp = boxPlot(p, { x: BX.x, y: BX.y, w: BX.w, bh: BX.bh, min: BX.min, max: BX.max, step: 5, unit: 'years', groups: [{ label: '', values: AGES, color: SC.iqr }] });
+  // the ages as dots on a line above the box, equal values stacked
+  const DY = 410, seen = {};
+  path(p, `M${r1(bpx(0) - 14)} ${DY}H${r1(bpx(45) + 14)}`, { stroke: SC.faint, 'stroke-width': 3 });
+  const dots = SORTED.map(v => { const j = seen[v] = (seen[v] ?? -1) + 1; const c = mk('circle', { cx: r1(bpx(v)), cy: DY - 13 - j * 24, r: 10, fill: SC.data }, p); put(c, { o: 0 }); return c; });
+  const FIVE = [[MIN, `smallest · ${f(MIN)} year`, 18.4, SC.range], [QA.q1, 'lower quartile', 20.4, SC.quartile], [MED, `median · ${f(MED)}`, 21.9, SC.median], [QA.q3, 'upper quartile', 24.4, SC.quartile], [MAX, `largest · ${f(MAX)} years`, 25.8, SC.range]];
+  const marks = FIVE.map(([v, s, t0, c], j) => {
+    const y = j % 2 ? 252 : 302, g = G(p, { o: 0 });
+    path(g, `M${r1(bpx(v))} ${y + 20}V${DY - 2}`, { stroke: c, 'stroke-width': 2.5, 'stroke-dasharray': '6 6' });
+    labelChip(g, s, { x: bpx(v), y, color: c, size: 21 });
+    return { g, t0 };
+  });
+  const yB = BX.y + BX.bh / 2;
+  const iqB = path(p, 'M0 0', { stroke: SC.iqr, 'stroke-width': 4 });
+  const iqT = txt(p, 'interquartile range: the middle half', (bpx(QA.q1) + bpx(QA.q3)) / 2, yB + 50, { size: 22, fill: SC.iqr, weight: 800, o: 0 });
+  const wB = path(p, 'M0 0', { stroke: SC.range, 'stroke-width': 4 });
+  const wT = txt(p, 'longer upper whisker', (bpx(QA.q3) + bpx(MAX)) / 2, yB + 50, { size: 22, fill: SC.range, weight: 800, o: 0 });
+  const ring = mk('ellipse', { cx: r1(bpx(MED)), cy: BX.y, rx: 30, ry: 70, fill: 'none', stroke: SC.sample, 'stroke-width': 3.5 }, p); put(ring, { o: 0 });
+  const cap = txt(p, 'bunched among the young, a tail towards the old', 800, 810, { size: 28, fill: SC.sample, weight: 800, o: 0 });
+  clockRun(t => {
+    dots.forEach((d, i) => fade(d, ramp(t, tB + .4 + i * .15, tB + .7 + i * .15)));
+    marks.forEach(({ g, t0 }) => fade(g, ramp(t, t0, t0 + .4)));
+    bp.grow(.25 * ramp(t, tX - 1.6, tX - .4) + .25 * ramp(t, tX + .3, tX + 2.4) + .2 * ramp(t, tL + .1, tL + 1.1) + .3 * ramp(t, tW + .2, tW + 2.2));
+    setD(iqB, growBracket(bpx(QA.q1), bpx(QA.q3), yB + 16, ramp(t, tX + 3, tX + 4), 1)); fade(iqT, ramp(t, tX + 3.6, tX + 4.1));
+    setD(wB, growBracket(bpx(QA.q3) + 8, bpx(MAX), yB + 16, ramp(t, tK + 2, tK + 3), 1)); fade(wT, ramp(t, tK + 2.6, tK + 3.1));
+    fade(ring, ramp(t, tK + .3, tK + .8));
+    fade(cap, ramp(t, tK + 4.8, tK + 5.3));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0), X = 330, w = 460, px = v => X - w / 2 + v / 45 * w;
+  txt(p, 'the park ages as a box plot', 330, 300, { fill: SC.dim });
+  boxPlot(p, { x: X, y: 450, w, min: 0, max: 45, step: 15, groups: [{ label: '', values: AGES, color: SC.iqr }] });
+  path(p, bracketD(px(QA.q1), px(QA.q3), 380), { stroke: SC.sample, 'stroke-width': 4 });
+  txt(p, 'the box covers ?', (px(QA.q1) + px(QA.q3)) / 2, 362, { size: 26, fill: SC.sample, weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+    id: 'c-box', prompt: ['In a box plot, which values does the box itself cover?'],
+    build: choice([['from the smallest to the largest value'], ['the middle half, from the lower to the upper quartile'], ['the lowest quarter only'], ['the mean plus and minus one standard deviation']], 1,
+      'Right. The box runs from Q1 to Q3: the interquartile range, the middle 50 % of the data.',
+      ['Smallest to largest is what the whiskers reach.', null, 'The box spans two quarters, Q1 to Q3, not one.', 'A box plot is built on percentiles, not on the mean.']),
+  }], done) }],
+
+/* ---------- compare ---------- */
+['compare', 'Groups side by side', (m, D) => {
+  const p = panel(0), tM = m('med'), tS = m('spread'), tO = m('out'), tY = m('why');
+  T(p, 'Four patient types, side by side (slide 21)', { x: 800, y: 80, size: 34, anchor: 'middle', weight: 800, fill: COL.chalk });
+  const PX = 860, PY = 440, PW = 1000;
+  const bp = boxPlot(p, { x: PX, y: PY, w: PW, min: 0, max: 100, step: 10, unit: 'value', groups: GROUPS.map(g => ({ label: g.label, five: g.five, out: g.out, color: g.color })) });
+  const px = v => PX - PW / 2 + v / 100 * PW, H = 4 * 70 + 3 * 46, rowY = i => PY - H / 2 + 35 + i * 116;
+  const ns = GROUPS.map((g, i) => T(p, 'n = ' + f(g.n), { x: PX - PW / 2 - 30, y: rowY(i) + 36, size: 19, anchor: 'end', weight: 700, fill: SC.dim, o: 0 }));
+  const gl = labelChip(p, `medians: about ${f(MED_LO)} to ${f(MED_HI)}`, { x: px((MED_LO + MED_HI) / 2), y: 178, color: SC.median, size: 22, o: 0 });
+  const f0 = GROUPS[0].five, sB = path(p, 'M0 0', { stroke: SC.range, 'stroke-width': 4 });
+  const sT = txt(p, 'widest spread', px((f0.min + f0.max) / 2), 176, { size: 22, fill: SC.range, weight: 800, o: 0 });
+  const oc = labelChip(p, 'outlier', { x: px(GROUPS[0].out[0]), y: rowY(0) - 52, color: SC.outlier, size: 21, o: 0 });
+  const unit = txt(p, 'approximate values read off the figure on the slide; no unit given', 1180, 860, { size: 19, fill: SC.dim, weight: 600 });
+  void unit;
+  const raw = G(p, { o: 0 });
+  path(raw, 'M120 770H520V870H120Z', { fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2 });
+  for (let r = 0; r < 3; r++) T(raw, Array.from({ length: 6 }, (_, j) => String(10 + Math.round(sHash(r * 6 + j, 7) * 80))).join('   '), { x: 320, y: 800 + r * 28, size: 18, anchor: 'middle', weight: 600, fill: SC.dim });
+  const cross = path(p, 'M140 780L500 860M500 780L140 860', { stroke: SC.outlier, 'stroke-width': 5 }); put(cross, { o: 0 });
+  const NT = [14.8, 16.3, 17.4, 18.5];
+  clockRun(t => {
+    bp.grow(ramp(t, .4, 4)).outliers(ramp(t, tO + .3, tO + .9)).guide((MED_LO + MED_HI) / 2, hold(t, tM + .2, tS - .1));
+    const i = t < 7.2 ? 0 : t < 8.3 ? 1 : t < 9.4 ? 2 : 3;
+    if (t < tS) bp.focus(i, hold(t, 6.2, 10.6, .3)); else bp.focus(0, hold(t, tS + .3, tY - .2));
+    ns.forEach((e, j) => fade(e, ramp(t, NT[j], NT[j] + .4)));
+    fade(gl, hold(t, tM + .4, tS - .1));
+    setD(sB, growBracket(px(f0.min), px(f0.max), 196, hold(t, tS + 2.6, tY - .2), 1)); fade(sT, hold(t, tS + 3, tY - .2));
+    fade(oc, ramp(t, tO + .9, tO + 1.4));
+    fade(raw, ramp(t, tY + .3, tY + .8) * .8); fade(cross, ramp(t, tY + 1.6, tY + 2));
+  }, D);
+}],
+
+/* ---------- line ---------- */
+['line', 'Line charts', (m, D) => {
+  const p = panel(0), tA = m('axes'), tC = m('cholera'), tR = m('rain'), tO = m('order');
+  T(p, 'Line chart: longitudinal trends', { x: 800, y: 80, size: 38, anchor: 'middle', weight: 800, fill: COL.chalk });
+  const sub = txt(p, 'how something changes over time', 800, 124, { fill: SC.dim, o: 0 }); show(sub, 3.4, .4);
+  const CX = 820, CY = 470, CW = 1000, CH = 400;
+  const ch = lineChart(p, { x: CX, y: CY, w: CW, h: CH, labels: YEARS, values: CHOLERA, color: SC.outlier, xlab: 'year', ylab: 'cases', o: 0 });
+  const rn = lineChart(p, { x: CX, y: CY, w: CW, h: CH, labels: MONTHS, series: [{ name: 'City 1', values: CITY1, color: SC.series[5] }, { name: 'City 2', values: CITY2, color: SC.series[2] }], xlab: 'month', ylab: 'rainfall', dp: 1, o: 0 });
+  const t1 = txt(p, 'Cholera cases, 1900 to 2000 (approximate, read from the slide)', 820, 214, { size: 21, fill: SC.dim, o: 0 });
+  const t2 = txt(p, 'Average monthly rainfall, two cities (approximate; the slide gives no unit)', 820, 214, { size: 21, fill: SC.dim, o: 0 });
+  const aT = labelChip(p, 'time along the bottom', { x: 820, y: 810, color: SC.sample, size: 22, o: 0 });
+  const aM = labelChip(p, 'measurement up the side', { x: 1300, y: 300, color: SC.sample, size: 22, o: 0 });
+  const pk = labelChip(p, `peak around ${YEARS[PEAK]}`, { x: 0, y: 0, color: SC.outlier, size: 22, o: 0 });
+  const [pkx, pky] = ch.pt(0, PEAK);
+  const dry = labelChip(p, `driest: ${MONTHS[DRY]}`, { x: 0, y: 0, color: SC.sample, size: 22, o: 0 });
+  const ord = labelChip(p, 'points in a natural order: time', { x: 820, y: 820, color: SC.sample, size: 24, o: 0 });
+  const [dx] = rn.pt(0, DRY);
+  clockRun(t => {
+    const kc = ramp(t, tA + .2, tA + .8) * (1 - ramp(t, tR - .2, tR + .3)), kr = ramp(t, tR + .5, tR + 1);
+    fade(ch, kc); fade(t1, kc * ramp(t, tC, tC + .4)); fade(rn, kr); fade(t2, kr);
+    fade(aT, hold(t, tA + .6, tC + .2)); fade(aM, hold(t, tA + 1.6, tC + .2));
+    ch.draw(ramp(t, tC + .5, tC + 7)).hi(PEAK, hold(t, tC + 4, tR - .3));
+    pose(pk, pkx + 130, pky, hold(t, tC + 4, tR - .3));
+    rn.draw(ramp(t, tR + 3, tR + 6)).legend(ramp(t, tR + 2.8, tR + 3.3)).hi(DRY, ramp(t, tR + 8, tR + 8.6));
+    pose(dry, dx + 110, CY + CH / 2 - 160, ramp(t, tR + 8, tR + 8.6));
+    fade(ord, ramp(t, tO + .3, tO + .8));
+  }, D);
+}],
+
+/* ---------- choose ---------- */
+['choose', 'Choosing a graph', (m, D) => {
+  const p = panel(0), tD = m('disc'), tC = m('cont'), tT = m('time'), tP = m('pct'), tS = m('small'), tA = m('ask');
+  T(p, 'Which graph? It depends on the type of data', { x: 800, y: 96, size: 36, anchor: 'middle', weight: 800, fill: COL.chalk });
+  const ROWS = [
+    ['Discrete data (and categories)', 'Bar chart, pie chart', ['bar', 'pie'], tD],
+    ['Continuous data', 'Histogram, frequency polygon, smooth curve', ['histogram', 'polygon', 'smooth'], tC],
+    ['Time trends', 'Line chart', ['line'], tT],
+    ['Graphs based on percentiles', 'Box plot', ['box'], tP],
+    ['A small set to keep in view', 'Stem-and-leaf plot', ['stem'], tS],
+  ];
+  const tab = dataTable(p, { x: 600, y: 440, rowH: 82, headH: 54, size: 23,
+    cols: [{ title: 'Type of data', w: 400, align: 'start' }, { title: 'Most common graphs', w: 520, align: 'start', color: SC.graphs }],
+    rows: ROWS.map(r => [r[0], r[1]]) });
+  const ic = ROWS.map((r, i) => {
+    const g = G(p, { o: 0 }), [, ry] = tab.pt(i, 1);
+    r[2].forEach((k, j) => graphIcon(g, k, { x: 1180 + j * 125, y: ry, w: 110, h: 68, color: SC.graphs }));
+    return g;
+  });
+  const [, y5] = tab.pt(4, 1);
+  const added = txt(p, 'added: not on the slide', 1400, y5 + 8, { size: 19, fill: SC.dim, weight: 700, o: 0 });
+  const q1 = noteCard(p, { x: 520, y: 800, w: 520, num: 1, title: 'What type of data do I have?', color: SC.sample, size: 23, o: 0 });
+  const q2 = noteCard(p, { x: 1100, y: 800, w: 540, num: 2, title: 'What should the reader see?', color: SC.sample, size: 23, o: 0 });
+  clockRun(t => {
+    const shown = ROWS.reduce((a, r) => a + ramp(t, r[3] + .2, r[3] + .7), 0);
+    tab.rows(shown / ROWS.length);
+    ROWS.forEach((r, i) => { tab.hiRow(i, hold(t, r[3] + .2, (ROWS[i + 1] ? ROWS[i + 1][3] : tA) + .1), i === 4 ? SC.dim : SC.sample); fade(ic[i], ramp(t, r[3] + .5, r[3] + 1)); });
+    fade(added, ramp(t, tS + .8, tS + 1.3));
+    fade(q1, ramp(t, tA + .3, tA + .8)); fade(q2, ramp(t, tA + 3, tA + 3.5));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'Eight types', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const gal = graphGallery(p, { x: 800, y: 370, s: .8, nodes: galleryNodes(NOTES), dimTo: .4 });
+  const icons = threeIcons(p, 735);
+  const T3 = [.4, t2 + .2, t3 + .2];
+  const nx = labelChip(p, 'next: chapter ten, correlation', { x: 1370, y: 862, color: SC.correlation, size: 20, o: 0 });
+  clockRun(t => {
+    const k4 = ramp(t, t4 + .2, t4 + .8);
+    gal.states({ exploratory: 'lit' }, ramp(t, .2, .6) * (1 - k4), 'dim').tick('all', k4).glow('all', k4);
+    gal.note('all', ramp(t, t4 + .8, t4 + 1.6));
+    icons.forEach((g, i) => fade(g, ramp(t, T3[i], T3[i] + .4) * (1 - .5 * (i < 2 ? ramp(t, T3[i + 1], T3[i + 1] + .4) : 0) * (1 - k4))));
+    fade(nx, ramp(t, t4 + 4.6, t4 + 5));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, fn) => { const g = G(p, { o: 0 }); fn(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 24, weight: 700, fill: c, anchor: 'middle' });
+  at('pie', g => {
+    frame(g);
+    [[MALES, 'Males', 6573, 1130], [FEMALES, 'Females', 427, 1410]].forEach(([vals, who, n, x]) => {
+      T(g, who, { x, y: 170, size: 24, anchor: 'middle', weight: 800, fill: COL.chalk });
+      pieChart(g, { x, y: 300, r: 95, values: vals, labels: CAUSES });
+      T(g, 'total ' + f(n), { x, y: 430, size: 20, anchor: 'middle', weight: 700, fill: SC.dim });
+    });
+    CAUSES.forEach((c, i) => { path(g, `M1060 ${508 + i * 46}h26v26h-26Z`, { fill: SC.series[i] }); T(g, c, { x: 1100, y: 530 + i * 46, size: 21, weight: 700, fill: COL.chalk }); });
+    cap(g, 'deaths by cause (slide 24)');
+  });
+  at('cont', g => {
+    frame(g);
+    [['family', 'infant deaths'], ['bed', 'hospital beds'], ['thermometer', 'ICU temperature'], ['file', 'hospital records']].forEach(([k, s], i) => {
+      const x = 1135 + (i % 2) * 270, y = 250 + Math.floor(i / 2) * 260;
+      statIcon(g, k, { x, y, size: 96, color: SC.series[i] });
+      T(g, s, { x, y: y + 96, size: 22, anchor: 'middle', weight: 700, fill: COL.chalk });
+    });
+    cap(g, 'counted or measured?');
+  });
+  at('hist', g => {
+    frame(g);
+    histogram(g, { x: 1290, y: 400, w: 440, h: 360, counts: K_COUNTS, start: K_START, width: K_W, dp: 1, xlab: 'serum potassium (mmol/l)', ylab: 'men' });
+    cap(g, 'slide 25, redrawn');
+  });
+  at('gluc', g => {
+    frame(g);
+    GLU.forEach((v, i) => {
+      const x = 1110 + (i % 3) * 160, y = 270 + Math.floor(i / 3) * 240;
+      personToken(g, { x, y, h: 90 });
+      T(g, f(v), { x, y: y + 90, size: 26, anchor: 'middle', weight: 800, fill: SC.sample });
+    });
+    cap(g, 'six patients, one reading each (mg/dL)');
+  });
+  at('long', g => {
+    frame(g);
+    lineChart(g, { x: 1300, y: 420, w: 420, h: 320, labels: YEARS, values: CHOLERA, color: SC.outlier, ylab: 'cases' });
+    cap(g, 'cholera cases over the century');
+  });
+  at('count', g => {
+    frame(g);
+    stemLeaf(g, { x: 1110, y: 300, s: 1.1, values: AGES, keyValue: KEYV, unit: 'years' }).list(0).key(1).row(3, 1);
+    cap(g, 'the park ages');
+  });
+  at('pick', g => {
+    frame(g);
+    [['drop', 'blood groups'], ['flask', 'serum potassium'], ['calendar', 'cases each year']].forEach(([k, s], i) => {
+      const y = 200 + i * 190;
+      statIcon(g, k, { x: 1130, y, size: 90, color: SC.series[i] });
+      T(g, s, { x: 1210, y: y + 9, size: 24, weight: 700, fill: COL.chalk });
+    });
+    cap(g, 'three data sets');
+  });
+  at('box', g => {
+    frame(g);
+    boxPlot(g, { x: 1310, y: 400, w: 380, min: 0, max: 100, step: 25, groups: [
+      { label: 'ward A', five: { min: 10, q1: 30, med: 42, q3: 55, max: 80 }, color: SC.series[0] },
+      { label: 'ward B', five: { min: 20, q1: 40, med: 50, q3: 62, max: 90 }, color: SC.series[1] },
+      { label: 'ward C', five: { min: 5, q1: 20, med: 28, q3: 40, max: 60 }, color: SC.series[2] }] });
+    cap(g, 'three groups compared');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('pie');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-pie', prompt: ['Which type of graph does this figure show?'],
+    build: withPic('pie', choice([['bar chart'], ['pie chart'], ['line chart'], ['box plot']], 1,
+      `Right. Each circle is a whole (100 %) cut into slices: ${MALES[0]} % of males died of unintentional injuries.`,
+      ['There are no bars: the shares of a whole are slices of a circle.', null, 'There is no time axis and no line.', 'There is no median, box or whisker.'])) },
+  { id: 'p-cont', prompt: ['Which of these variables is continuous?'],
+    build: withPic('cont', choice([['the number of infant deaths'], ['the number of hospital beds'], ['the temperature of each ICU patient'], ['the number of records in a hospital']], 2,
+      'Right. Temperature is measured, and can take any value in a range: continuous.',
+      ['Deaths are counted in whole numbers: discrete.', 'Beds are counted: discrete.', null, 'Records are counted: discrete.'])) },
+  { id: 'p-hist', prompt: ['What type of graph is this?'],
+    build: withPic('hist', choice([['histogram'], ['smooth curve'], ['clustered bar chart'], ['frequency polygon']], 0,
+      'Right. Touching bars over class intervals of one continuous variable: a histogram.',
+      [null, 'No smooth line is drawn: these are bars.', 'Clustered bars stand apart in groups; these bars touch.', 'A polygon is a line through the bar tops, not bars.'])) },
+  { id: 'p-gluc', prompt: [`Six different patients each have one glucose reading: ${GLU.join(', ')} mg/dL. Which graph suits these data?`],
+    build: withPic('gluc', choice([['line chart'], ['cartogram'], ['bar chart'], ['frequency polygon']], 2,
+      'Right. One bar per patient: six separate values, no time order, too few for classes.',
+      ['A line needs readings in time order; these are six different people.', 'A cartogram needs places on a map.', null, 'A polygon needs grouped frequencies, and six values are too few.'])) },
+  { id: 'p-long', prompt: ['Which chart is best for longitudinal trends?'],
+    build: withPic('long', choice([['stem-and-leaf plot'], ['box plot'], ['pie chart'], ['line chart']], 3,
+      'Right. A line chart follows a measurement through time, point to point.',
+      ['A stem-and-leaf plot orders and lists values, with no time axis.', 'A box plot shows the median and spread of a group.', 'A pie chart shows the shares of a whole.', null])) },
+  { id: 'p-count', prompt: ['In the park stem-and-leaf plot, how many people are in their thirties?'],
+    build: withPic('count', blanks([
+      { parts: ['people aged 30 to 39 = ', { box: String(THIRTIES) }], why: `Count the leaves in the row with stem 3: ${AGES.filter(a => stemOf(a) === 3).map(leafOf).sort((a, b) => a - b).join(' ')}.`, hint: 'Find the row with stem 3 and count its leaves.' },
+    ])) },
+  { id: 'p-pick', prompt: ['Which graph fits each data set?'],
+    build: withPic('pick', grid([
+      { parts: ['blood groups of 200 patients'], ans: ['b'], why: 'categories' },
+      { parts: ['serum potassium of 5,000 men'], ans: ['h'], why: 'continuous' },
+      { parts: ['cholera cases in each year'], ans: ['l'], why: 'over time' },
+    ], [['b', 'Bar or pie', SC.series[0], 'B'], ['h', 'Histogram', SC.series[1], 'H'], ['l', 'Line chart', SC.series[2], 'L']], { multi: false, text: true })) },
+  { id: 'p-box', prompt: ['Which graph compares the median and the spread of several patient groups side by side?'],
+    build: withPic('box', choice([['box plot'], ['pie chart'], ['line chart'], ['cartogram']], 0,
+      'Right. Box plots side by side show each group\'s median, IQR and extremes at once.',
+      [null, 'A pie shows the shares of one whole.', 'A line shows change over time.', 'A cartogram needs a map.'])) },
+  ], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

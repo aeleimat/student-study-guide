@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 12, Lesson 2: Confounding and Its Control — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 12 (Bias and Judgment of Association), lesson 2: a ward and a doctor's hunch, then the bias tree
+// with confounding lit; the slide's question and the confounder's three features on chapter 3's triangle; slide 7's two
+// examples redrawn (the pill, heart attack, smoking; IUD insertion, salpingitis, STDs); the intermediate link on the road
+// (blood pressure) against a confounder off the road; a worked illustration (2,000 women, 600 vs 200 smokers, risks 10 %
+// and 2 %: crude risk ratio 1.9, 1.0 in each stratum, all computed from the cell counts); slide 9's four methods on a
+// design | analysis timeline (restriction, matching, stratification, statistical methods) and randomisation as an aside;
+// the wrap on the bias tree; practice. Plan, errata and beats: books/biostatistics/chapters/chapter-12/lesson-02.md.
+const CHAPTER = { number: 1202, label: '12, lesson 2', title: 'Confounding and Its Control', minutes: 7, language: 'en', lead: false, next: '../lesson-03/' };
+
+/* ---------- small helpers (pure functions of t) ---------- */
+const rmp = (t, a, b) => (t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a));
+const bmp = (t, a, b) => Math.sin(Math.PI * rmp(t, a, b));
+const hld = (t, a, b, f = .4) => rmp(t, a, a + f) * (1 - rmp(t, b - f, b));
+const lrp = (a, b, k) => a + (b - a) * k;
+const r3 = v => Math.round(v * 1000) / 1000;
+function setO(e, o) { const v = r3(o); if (st(e).o !== v) put(e, { o: v }); return e; }
+function pose(e, x, y, o, s) {
+  const S0 = st(e), v = { x: r3(x), y: r3(y) };
+  if (o != null) v.o = r3(o);
+  if (s != null) v.s = r3(s);
+  if (Object.keys(v).some(k => S0[k] !== v[k])) put(e, v);
+  return e;
+}
+const lbl = (p, str, x, y, o = {}) => T(p, str, { x, y, size: 26, weight: 700, anchor: 'middle', ...o });
+const rbox = (p, x, y, w, hh, { stroke = SC.cardEdge, fill = SC.card, sw = 3, rx = 22, fo = 1, dash } = {}) => mk('rect', { x, y, width: w, height: hh, rx, fill, 'fill-opacity': fo, stroke, 'stroke-width': sw, ...(dash ? { 'stroke-dasharray': dash } : {}) }, p);
+// an arrow (or a plain line with head: 0) from a to b that draws on with .set(k) (pure)
+function arw(p, [x1, y1], [x2, y2], { color = SC.cream, w = 5, head = 18, dash } = {}) {
+  const g = G(p), ang = Math.atan2(y2 - y1, x2 - x1), ca = Math.cos(ang), sa = Math.sin(ang);
+  const ln = path(g, 'M0 0', { stroke: color, 'stroke-width': w, fill: 'none', 'stroke-linecap': dash ? 'butt' : 'round', ...(dash ? { 'stroke-dasharray': dash } : {}) });
+  const hd = path(g, 'M0 0', { fill: color });
+  let last = -1;
+  g.set = k => {
+    k = Math.round(k * 400) / 400;
+    if (k === last) return g;
+    last = k;
+    const ex = x1 + (x2 - x1) * k, ey = y1 + (y2 - y1) * k, f = n => n.toFixed(1);
+    const hk = head ? rmp(k, .8, 1) : 0, lx = ex - ca * head * .7 * hk, ly = ey - sa * head * .7 * hk;
+    ln.setAttribute('d', k > .002 ? `M${f(x1)} ${f(y1)}L${f(lx)} ${f(ly)}` : 'M0 0');
+    if (hk > 0) {
+      const hs = head * hk, bx = ex - ca * hs, by = ey - sa * hs, px = -sa * hs * .55, py = ca * hs * .55;
+      hd.setAttribute('d', `M${f(ex)} ${f(ey)}L${f(bx + px)} ${f(by + py)}L${f(bx - px)} ${f(by - py)}Z`);
+    } else hd.setAttribute('d', 'M0 0');
+    return g;
+  };
+  return g.set(0);
+}
+const redCross = (p, x, y, r = 18) => { const g = G(p, { x, y, o: 0 }); mk('circle', { r: r + 8, fill: SC.board, stroke: SC.bad, 'stroke-width': 4 }, g); path(g, `M${-r * .6} ${-r * .6}L${r * .6} ${r * .6}M${r * .6} ${-r * .6}L${-r * .6} ${r * .6}`, { stroke: SC.bad, 'stroke-width': 6 }); return g; };
+// a named box (exposure, outcome, confounder …) with a halo: .glow(k)
+function nbox(p, { x, y, w = 300, h = 90, title, sub, color = SC.cream, size = 28 }) {
+  const g = G(p, { x, y });
+  const halo = mk('rect', { x: -w / 2 - 10, y: -h / 2 - 10, width: w + 20, height: h + 20, rx: 26, fill: color, 'fill-opacity': .22, stroke: color, 'stroke-width': 3, 'stroke-opacity': .6 }, g); put(halo, { o: 0 });
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 18, fill: SC.card, stroke: color, 'stroke-width': 3.5 }, g);
+  T(g, title, { y: sub ? -4 : size * .36, size, weight: 800, anchor: 'middle', fill: SC.ink });
+  if (sub) T(g, sub, { y: 26, size: 19, weight: 600, anchor: 'middle', fill: SC.dim });
+  g.glow = k => { setO(halo, k); return g; };
+  return g;
+}
+// a blur over an arrow: the confounder blurring the effect
+function fog(p, x, y) { const g = G(p, { x, y, o: 0 }); [[-60, 0, 120, 40], [40, -6, 110, 36], [0, 8, 150, 30]].forEach(([a, b, rx, ry]) => mk('ellipse', { cx: a, cy: b, rx, ry, fill: '#9fb0c6', 'fill-opacity': .32 }, g)); return g; }
+// a chip whose root is wrapped, so it can be posed freely
+const chipW = (p, text, o = {}) => { const g = G(p, { o: 0 }); g.chip = labelChip(g, text, o); return g; };
+
+/* ---------- the worked illustration (made-up numbers, all counts computed here) ---------- */
+const RISK = { sm: 10, ns: 2 };   // % who have a heart attack, whatever the pill
+// cases among L people at a risk of pct %: round(L × pct / 100) of them, scattered by a fixed hash (0-based indices)
+const casesOf = (L, pct, seed) => { const c = Math.round(L * pct / 100); return [...Array(L).keys()].sort((a, b) => sHash(a, seed) - sHash(b, seed)).slice(0, c).sort((a, b) => a - b); };
+const GRP = [{ label: 'Pill users', n: 1000, sm: 600 }, { label: 'Non-users', n: 1000, sm: 200 }].map(g => {
+  const ns = g.n - g.sm, cS = casesOf(g.sm, RISK.sm, 1 + g.sm), cN = casesOf(ns, RISK.ns, 2 + ns), cases = cS.length + cN.length;
+  return { ...g, ns, cS, cN, cases, pct: cases / g.n * 100, pS: cS.length / g.sm * 100, pN: cN.length / ns * 100, share: g.sm / g.n * 100 };
+});
+const CRUDE = GRP[0].pct / GRP[1].pct;                        // 6.8 % / 3.6 % = 1.89
+const RR_S = GRP[0].pS / GRP[1].pS, RR_N = GRP[0].pN / GRP[1].pN;   // 1.0 and 1.0
+// the adjusted (Mantel–Haenszel) risk ratio over the two strata: what a statistical model reports
+const MH = (() => {
+  const st1 = [[GRP[0].cS.length, GRP[0].sm, GRP[1].cS.length, GRP[1].sm], [GRP[0].cN.length, GRP[0].ns, GRP[1].cN.length, GRP[1].ns]];
+  let num = 0, den = 0;
+  for (const [a, n1, c, n0] of st1) { const N = n1 + n0; num += a * n0 / N; den += c * n1 / N; }
+  return num / den;
+})();
+const pc = (v, dp = 0) => sFmt(v, dp) + ' %';
+// a block of dots (one per woman) in rows of COLS; cases get a red dot on top. .tint(c, k) .cases(k)
+const COLS = 25, SP = 10, DR = 3.3;
+function dotBlock(p, n, cases) {
+  const g = G(p, { o: 0 });
+  const arc = (i, r) => { const x = (i % COLS) * SP + SP / 2, y = Math.floor(i / COLS) * SP + SP / 2; return `M${(x - r).toFixed(1)} ${y}a${r} ${r} 0 1 0 ${(2 * r).toFixed(1)} 0a${r} ${r} 0 1 0 ${(-2 * r).toFixed(1)} 0`; };
+  const base = path(g, [...Array(n).keys()].map(i => arc(i, DR)).join(''), { fill: SC.data });
+  const red = path(g, cases.map(i => arc(i, 4.6)).join(''), { fill: SC.outlier }); put(red, { o: 0 });
+  let f0 = SC.data;
+  return Object.assign(g, {
+    w: COLS * SP, h: Math.ceil(n / COLS) * SP,
+    tint(c, k) { const f = mix(SC.data, c, Math.round(Math.max(0, Math.min(1, k)) * 20) / 20); if (f !== f0) { base.setAttribute('fill', f); f0 = f; } return g; },
+    cases(k) { setO(red, k); return g; },
+  });
+}
+// the four blocks: [group][0 smokers | 1 non-smokers]
+function blocks(p) { return GRP.map(g => [dotBlock(p, g.sm, g.cS), dotBlock(p, g.ns, g.cN)]); }
+const DEMO_AT = [[[165, 200], [165, 200 + GRP[0].sm / COLS * SP]], [[515, 200], [515, 200 + GRP[1].sm / COLS * SP]]];
+const STRAT_AT = [[[260, 190], [260, 545]], [[560, 190], [560, 545]]];
+// two risk bars on one shared scale (10 % = full height): the kit's riskBars scales to its first values, so every pair
+// starts at the smokers' risk and is set to its own values with .value()
+const riskPair = (p, vals, o) => { const r = riskBars(p, { values: [RISK.sm, RISK.sm], colors: [SC.independent, SC.dim], ratio: 'a/b', ...o }); r.vals = vals; r.pose = (gk, rk) => r.value(0, vals[0], 1).value(1, vals[1], 1).grow(gk).ratio(rk); return r.pose(1, 0); };
+
+/* ---------- practice and check layouts ---------- */
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A ward and the bias tree', (m, D) => {
+  const p = panel(0), tW = m('ward'), tT = m('tree'), tB = m('branch');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1.06 }), W = cam.world;
+  cam.to({ z: 1 }, .2, 3.6);
+  cam.to({ x: 800, y: 290, z: 2.3 }, tT, 1.6);
+  const wd = ward(W, { x: 800, y: 450, beds: 4, windows: 2 });
+  const ttl = G(W, { o: 0 });
+  lbl(ttl, 'BIOSTATISTICS · CHAPTER 12 · LESSON 2', 800, 140, { size: 22, fill: SC.dim });
+  lbl(ttl, 'Confounding', 800, 236, { size: 64, weight: 800 });
+  lbl(ttl, 'and its control', 800, 304, { size: 46, weight: 800, fill: SC.confounder });
+  const cb = G(W, { o: 0 });
+  const clip = clipboard(cb, { x: 800, y: 290, title: 'Ward notes', rows: [['on the pill', 'more heart attacks?'], ['not on the pill', 'fewer']] });
+  statIcon(cb, 'pill', { x: 505, y: 250, size: 54, color: SC.independent });
+  statIcon(cb, 'heart', { x: 505, y: 330, size: 50, color: SC.dependent });
+  const doc = personToken(W, { x: 1125, y: 395, h: 120, prop: 'clipboard' });
+  // the overlay: the bias tree (chapter 12's thread) takes over from the clipboard
+  const ov = G(p, { o: 0 });
+  mk('rect', { x: 0, y: 0, width: 1600, height: 900, fill: SC.board }, ov);
+  lbl(ov, 'Last lesson: the bias tree', 800, 150, { size: 30, weight: 800, fill: SC.dim });
+  const tree = biasTree(ov, { x: 800, y: 470, dimTo: .45 });
+  const [cx, cy] = tree.pt('confounding');
+  const ring = mk('rect', { x: cx - 150, y: cy - 61, width: 300, height: 122, rx: 30, fill: 'none', stroke: SC.confounding, 'stroke-width': 5 }, ov); put(ring, { o: 0 });
+  const blur = lbl(ov, 'blurs an effect', cx + 150, cy + 8, { size: 24, weight: 800, fill: SC.confounding, anchor: 'start', o: 0 });
+  clockRun(t => {
+    wd.fill(rmp(t, .2, 1.8)).dim(rmp(t, tW + .2, tW + 1));
+    setO(ttl, rmp(t, .2, .9) * (1 - rmp(t, tW - .5, tW)));
+    setO(cb, rmp(t, tW + .3, tW + .9) * (1 - rmp(t, tT + .3, tT + .9))); clip.hiRow(0, hld(t, tW + 3, tT + .5));
+    setO(doc, rmp(t, tW + .5, tW + 1) * (1 - rmp(t, tT + .3, tT + .9))); doc.lift(bmp(t, tW + 1, tW + 1.6) * .4);
+    setO(ov, rmp(t, tT + .9, tT + 1.7));
+    const kd = rmp(t, tT + 3.6, tT + 4.4);
+    tree.states({ selection: 'dim', information: 'dim', association: 'dim' }, kd);
+    tree.tick(['selection', 'information'], kd);
+    tree.glow('confounding', rmp(t, tB + .2, tB + .8));
+    setO(ring, bmp(t, tB + .4, tB + 1.4) + bmp(t, tB + 1.6, tB + 2.6));
+    setO(blur, rmp(t, tB + 3.4, tB + 3.9));
+  }, D);
+}],
+
+/* ---------- def ---------- */
+['def', 'What a confounder is', (m, D) => {
+  const p = panel(0), tH = m('three'), tN = m('not'), tR = m('tri');
+  const head = lbl(p, 'Is an extraneous factor blurring the effect?', 800, 92, { size: 36, weight: 800, fill: SC.sample, o: 0 });
+  const tri = studyTriangle(p, { x: 800, y: 470, links: [], labels: { a: ['Exposure', 'e.g. the pill'], b: ['Outcome', 'e.g. heart attack'], c: ['Confounder', 'an extraneous factor'] } });
+  const [ax] = tri.pt('a', 'r'), [bx] = tri.pt('b', 'l'), [, ay] = tri.pt('a');
+  const fg = fog(p, (ax + bx) / 2, ay - 22);
+  const c1 = chipW(p, '1  linked to the exposure', { x: 400, y: 500, color: SC.confounder, size: 23 });
+  const c2 = chipW(p, '2  affects the outcome', { x: 1200, y: 500, color: SC.confounder, size: 23 });
+  const c3 = chipW(p, '3  not an intermediate link', { x: 800, y: 186, color: SC.bad, size: 23 });
+  const ghost = G(p, { x: (ax + bx) / 2, y: ay - 22, o: 0 });
+  mk('rect', { x: -78, y: -26, width: 156, height: 52, rx: 14, fill: SC.card, stroke: SC.dim, 'stroke-width': 3, 'stroke-dasharray': '8 6' }, ghost);
+  lbl(ghost, 'in between?', 0, 8, { size: 21, fill: SC.dim });
+  const gx = redCross(p, (ax + bx) / 2 + 82, ay - 44, 14);
+  const cap = lbl(p, 'the triangle from chapter three: linked to both', 800, 752, { size: 26, weight: 800, fill: SC.confounder, o: 0 });
+  clockRun(t => {
+    setO(head, rmp(t, .2, .6));
+    tri.show('a', rmp(t, .4, .9)).show('b', rmp(t, .6, 1.1)).show('ab', rmp(t, 1, 1.8));
+    pose(fg, (ax + bx) / 2 + 14 * Math.sin(t * .9), ay - 22, .9 * hld(t, 1.8, tH + 1.4, .8));
+    tri.show('c', rmp(t, tH + .2, tH + .7));
+    tri.show('ca', rmp(t, 7.3, 8.1)).show('cb', rmp(t, 10.3, 11.1));
+    tri.glow('ca', hld(t, 7.3, 9.9)).glow('cb', hld(t, 10.3, 12.3));
+    setO(c1, rmp(t, 7.5, 7.9)); setO(c2, rmp(t, 10.5, 10.9));
+    setO(c3, rmp(t, tN + .2, tN + .6)); c3.chip.lit(hld(t, tN + .2, tN + 5.6));
+    setO(ghost, rmp(t, tN + 1.2, tN + 1.7) * (1 - rmp(t, tR - .6, tR)));
+    setO(gx, rmp(t, tN + 3.3, tN + 3.6) * (1 - rmp(t, tR - .6, tR)));
+    const kt = hld(t, tR + .2, D - .2, .6);
+    tri.glow('a', kt).glow('b', kt).glow('c', kt);
+    setO(cap, rmp(t, tR + .3, tR + .7));
+  }, D);
+}],
+
+/* ---------- ex ---------- */
+['ex', 'The slide’s two examples', (m, D) => {
+  const p = panel(0), tS = m('smoke'), tI = m('iud'), tB = m('both');
+  show(lbl(p, 'Slide 7, redrawn', 800, 70, { size: 24, weight: 700, fill: SC.dim, o: 0 }), .2, .5);
+  const ROWS = [
+    { dy: 0, a: ['Oral contraceptive', 'the pill'], b: ['Myocardial infarction', 'heart attack'], c: ['Smoking'], cw: 240, t0: .3, tA: 2.2, tC: tS + .1, tL: tS + .6, tD: tS + 2.7 },
+    { dy: 380, a: ['IUD insertion', 'intrauterine device'], b: ['Salpingitis', 'infection of the tube'], c: ['STDs', 'sexually transmitted diseases'], cw: 330, t0: tI + .2, tA: tI + 1.6, tC: tI + 5.8, tL: tI + 6.3, tD: tI + 8.2 },
+  ].map(r => {
+    const y = 210 + r.dy, g = G(p);
+    const A = nbox(g, { x: 300, y, w: 360, h: 96, title: r.a[0], sub: r.a[1], color: SC.independent }); put(A, { o: 0 });
+    const B = nbox(g, { x: 1300, y, w: 390, h: 96, title: r.b[0], sub: r.b[1], color: SC.dependent }); put(B, { o: 0 });
+    const C = nbox(g, { x: 800, y: y + 160, w: r.cw, h: r.c[1] ? 90 : 80, title: r.c[0], sub: r.c[1], color: SC.confounder }); put(C, { o: 0 });
+    const main = arw(g, [492, y], [1096, y], { color: SC.cream, w: 9, head: 28 });
+    const hi = arw(g, [492, y], [1096, y], { color: SC.sample, w: 15, head: 34 }); put(hi, { o: 0 }); hi.set(1); g.insertBefore(hi, main);
+    const link = arw(g, [800 - r.cw / 2 + 10, y + 120], [440, y + 52], { color: SC.confounder, w: 6, head: 0 });
+    const leak = arw(g, [800 + r.cw / 2 - 10, y + 120], [1170, y + 54], { color: SC.confounder, w: 6, head: 20, dash: '14 10' });
+    const test = lbl(g, 'what we test', 794, y - 22, { size: 24, weight: 800, fill: SC.sample, o: 0 });
+    const lk = lbl(g, 'the leak', 1090, y + 132, { size: 24, weight: 800, fill: SC.confounder, anchor: 'start', o: 0 });
+    return { ...r, A, B, C, main, hi, link, leak, test, lk };
+  });
+  const guilty = lbl(p, 'looks guilty?', 300, 300, { size: 24, weight: 800, fill: SC.bad, o: 0 });
+  clockRun(t => {
+    ROWS.forEach(r => {
+      setO(r.A, rmp(t, r.t0, r.t0 + .4)); r.main.set(rmp(t, r.tA, r.tA + .9)); setO(r.B, rmp(t, r.tA + .7, r.tA + 1.1));
+      setO(r.C, rmp(t, r.tC, r.tC + .4)); r.link.set(rmp(t, r.tL, r.tL + .8)); r.leak.set(rmp(t, r.tD, r.tD + 1));
+      setO(r.hi, .5 * hld(t, tB + .1, tB + 3.2));
+      setO(r.test, rmp(t, tB + .2, tB + .6)); setO(r.lk, rmp(t, tB + 3.3, tB + 3.7));
+      setO(r.leak, 1 - .6 * bmp(t, tB + 3.5, tB + 4.3) - .6 * bmp(t, tB + 4.5, tB + 5.3));
+    });
+    ROWS[0].C.glow(hld(t, tS + .1, tS + 4.4)); ROWS[1].C.glow(hld(t, tI + 5.8, tI + 10.6));
+    setO(guilty, rmp(t, tS + 4.8, tS + 5.2) * (1 - rmp(t, tI - .4, tI)));
+  }, D);
+}],
+
+/* ---------- mid ---------- */
+['mid', 'Not on the road', (m, D) => {
+  const p = panel(0), tB = m('bp'), tK = m('keep');
+  show(lbl(p, 'The third feature: not an intermediate link', 800, 80, { size: 32, weight: 800, fill: SC.dim, o: 0 }), .2, .5);
+  const road = G(p, { o: 0 });
+  mk('rect', { x: 120, y: 230, width: 1360, height: 140, rx: 20, fill: '#1a2c47' }, road);
+  path(road, 'M120 230H1480M120 370H1480', { stroke: SC.cardEdge, 'stroke-width': 3 });
+  const roadT = lbl(p, 'the road: the chain of causation', 800, 212, { size: 22, weight: 700, fill: SC.dim, o: 0 });
+  const A = nbox(p, { x: 300, y: 300, w: 260, h: 90, title: 'The pill', sub: 'exposure', color: SC.independent }); put(A, { o: 0 });
+  const M1 = nbox(p, { x: 800, y: 300, w: 290, h: 90, title: 'Blood pressure', sub: 'raised by the pill', color: SC.good }); put(M1, { o: 0 });
+  const B = nbox(p, { x: 1300, y: 300, w: 280, h: 90, title: 'Heart attack', sub: 'outcome', color: SC.dependent }); put(B, { o: 0 });
+  const a1 = arw(p, [432, 300], [650, 300], { w: 6, head: 20 }), a2 = arw(p, [948, 300], [1155, 300], { w: 6, head: 20 });
+  const midT = lbl(p, 'intermediate link, not a confounder', 800, 430, { size: 28, weight: 800, fill: SC.good, o: 0 });
+  const C = nbox(p, { x: 800, y: 630, w: 260, h: 80, title: 'Smoking', color: SC.confounder }); put(C, { o: 0 });
+  const l1 = arw(p, [672, 610], [360, 350], { color: SC.confounder, w: 6, head: 0 });
+  const l2 = arw(p, [928, 610], [1235, 352], { color: SC.confounder, w: 6, head: 20, dash: '14 10' });
+  const offT = lbl(p, 'outside the road: it travels with the exposure', 800, 740, { size: 26, weight: 800, fill: SC.confounder, o: 0 });
+  clockRun(t => {
+    setO(road, .8 * rmp(t, .2, .7)); setO(roadT, rmp(t, tB + .2, tB + .6));
+    setO(A, rmp(t, .4, .8)); a1.set(rmp(t, 2.6, 3.3)); setO(M1, rmp(t, 3, 3.4)); a2.set(rmp(t, 4.4, 5.1)); setO(B, rmp(t, 4.8, 5.2));
+    M1.glow(hld(t, tB + 4, tK - .3));
+    setO(midT, rmp(t, tB + 4.6, tB + 5));
+    setO(C, rmp(t, tK + .2, tK + .6)); C.glow(hld(t, tK + .2, D - .3));
+    l1.set(rmp(t, tK + 2.6, tK + 3.4)); l2.set(rmp(t, tK + 3.2, tK + 4));
+    setO(offT, rmp(t, tK + 2.7, tK + 3.1));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lbl(p, 'A study of an IUD and salpingitis', 330, 200, { size: 24, weight: 700, fill: SC.dim });
+  const tri = studyTriangle(p, { x: 330, y: 450, s: .62, w: 900, h: 430, links: ['ab', 'ca', 'cb'], labels: { a: ['IUD', 'exposure'], b: ['Salpingitis', 'outcome'], c: ['STDs', 'what role?'] } });
+  tri.glow('c', 1);
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-role', prompt: ['A study links an intrauterine device (IUD) to salpingitis. Sexually transmitted disease is linked to both. What role does the disease play?'],
+  build: choice([['an intermediate link'], ['a confounder'], ['the outcome'], ['the exposure']], 1,
+    'Right. The disease is linked to the exposure and causes the outcome itself, without lying between them: a confounder.',
+    ['An intermediate link lies on the road from the IUD to the infection. The disease is a separate cause beside it.', null,
+      'The outcome is salpingitis.', 'The exposure is the IUD insertion.']),
+}], done) }],
+
+/* ---------- demo ---------- */
+['demo', 'The blur, in numbers', (m, D) => {
+  const p = panel(0), tM = m('mix'), tR = m('risk'), tC = m('crude'), tF = m('fake');
+  const cam = camera(p, D, { x: 470, y: 420, z: 1.5 }), W = cam.world;
+  cam.to({ x: 800, y: 450, z: 1 }, 4.5, 2.2);
+  const head = lbl(W, 'Suppose: 2,000 women (an illustration)', 800, 92, { size: 30, weight: 800, fill: SC.dim, o: 0 });
+  const B = blocks(W);
+  B.forEach((bb, i) => bb.forEach((b, j) => pose(b, ...DEMO_AT[i][j])));
+  const hT = GRP.map((g, i) => lbl(W, `${g.label}: ${sFmt(g.n)}`, DEMO_AT[i][0][0] + 125, 184, { size: 25, weight: 800, fill: i ? SC.cream : SC.independent, o: 0 }));
+  const sT = GRP.map((g, i) => lbl(W, `${g.sm} smokers (${pc(g.share)})`, DEMO_AT[i][0][0] + 125, 640, { size: 24, weight: 800, fill: SC.confounder, o: 0 }));
+  const cT = GRP.map((g, i) => lbl(W, `${g.cases} heart attacks`, DEMO_AT[i][0][0] + 125, 680, { size: 24, weight: 800, fill: SC.outlier, o: 0 }));
+  const leg = G(W, { o: 0 });
+  [[SC.confounder, 'smoker', 175], [SC.data, 'non-smoker', 300], [SC.outlier, 'heart attack', 460]].forEach(([c, s1, x]) => { mk('circle', { cx: x, cy: 736, r: 7, fill: c }, leg); T(leg, s1, { x: x + 14, y: 743, size: 20, weight: 700 }); });
+  lbl(leg, 'each dot is one woman', 465, 776, { size: 20, weight: 600, fill: SC.dim });
+  const rule = G(W, { o: 0 });
+  rbox(rule, 930, 140, 600, 160, { rx: 18, sw: 2.5 });
+  lbl(rule, 'Suppose the risk of a heart attack is', 1230, 180, { size: 22, fill: SC.dim });
+  lbl(rule, `smokers ${pc(RISK.sm)} · non-smokers ${pc(RISK.ns)}`, 1230, 224, { size: 27, weight: 800, fill: SC.confounder });
+  const none = lbl(rule, 'the pill itself: no effect', 1230, 270, { size: 24, weight: 800, fill: SC.good, o: 0 });
+  const bars = riskPair(W, [GRP[0].pct, GRP[1].pct], { x: 1230, y: 700, h: 330, bw: 120, gap: 120, dp: 1, labels: ['pill users', 'non-users'], ratioLabel: 'crude risk ratio' });
+  const fake = lbl(W, 'False signal: the pill group holds more smokers', 465, 850, { size: 26, weight: 800, fill: SC.bad, o: 0 });
+  clockRun(t => {
+    setO(head, rmp(t, .3, .8));
+    B.forEach((bb, i) => bb.forEach((b, j) => { setO(b, rmp(t, 2 + 1.3 * i, 2.7 + 1.3 * i)); b.tint(SC.confounder, j ? 0 : rmp(t, tM + .4 + 2.8 * i, tM + 1.2 + 2.8 * i) * (1 - .5 * bmp(t, tF + 1.6, tF + 2.4))); b.cases(rmp(t, tC + .5 + 1.8 * i, tC + 1.1 + 1.8 * i)); }));
+    hT.forEach((e, i) => setO(e, rmp(t, 2.2 + 1.3 * i, 2.7 + 1.3 * i)));
+    sT.forEach((e, i) => setO(e, rmp(t, tM + .8 + 2.8 * i, tM + 1.2 + 2.8 * i)));
+    cT.forEach((e, i) => setO(e, rmp(t, tC + .8 + 1.8 * i, tC + 1.2 + 1.8 * i)));
+    setO(leg, rmp(t, tM + .4, tM + .9));
+    setO(rule, rmp(t, tR + .2, tR + .7)); setO(none, rmp(t, tR + 7.4, tR + 7.8));
+    setO(bars, rmp(t, tC + 5.4, tC + 5.8)); bars.pose(rmp(t, tC + 5.6, tC + 7), rmp(t, tC + 9.8, tC + 10.3));
+    setO(fake, rmp(t, tF + .2, tF + .6));
+  }, D);
+}],
+
+/* ---------- ctrl ---------- */
+['ctrl', 'Four methods of control', (m, D) => {
+  const p = panel(0), tW = m('when');
+  show(lbl(p, 'Methods of confounding control', 800, 80, { size: 34, weight: 800, o: 0 }), .2, .5);
+  const NAMES = ['Restriction', 'Matching', 'Stratification', 'Statistical methods'], X0 = [260, 620, 980, 1340], X1 = [315, 635, 965, 1285];
+  const cards = NAMES.map((s1, i) => noteCard(p, { x: X0[i], y: 230, w: 310, title: s1, num: i + 1, size: 21, color: i < 2 ? SC.independent : SC.dependent, o: 0 }));
+  const half = (x0, x1, title, sub, color) => { const g = G(p, { o: 0 }); lbl(g, title, (x0 + x1) / 2, 410, { size: 28, weight: 800, fill: color }); lbl(g, sub, (x0 + x1) / 2, 444, { size: 21, weight: 600, fill: SC.dim }); path(g, `M${x0} 492V470H${x1}V492`, { stroke: color, 'stroke-width': 4, fill: 'none' }); return g; };
+  const hD = half(160, 790, 'Design stage', 'before the data are collected', SC.independent), hA = half(810, 1440, 'Analysis stage', 'after the study is over', SC.dependent);
+  const line = G(p, { o: 0 });
+  arw(line, [150, 700], [1460, 700], { color: SC.dim, w: 4, head: 18 }).set(1);
+  path(line, 'M800 684V716', { stroke: SC.cream, 'stroke-width': 4 });
+  lbl(line, 'data collected', 800, 748, { size: 20, fill: SC.dim });
+  lbl(line, 'time', 1460, 740, { size: 20, fill: SC.dim, anchor: 'end' });
+  clockRun(t => {
+    cards.forEach((c, i) => {
+      const k = io(rmp(t, (i < 2 ? tW + .4 : 8.5) + .3 * (i % 2), (i < 2 ? tW + 1.4 : 9.5) + .3 * (i % 2)));
+      pose(c, lrp(X0[i], X1[i], k), lrp(230, 590, k), rmp(t, 2.1 + .45 * i, 2.5 + .45 * i));
+    });
+    setO(hD, rmp(t, tW + .1, tW + .5)); setO(hA, rmp(t, 8.3, 8.7)); setO(line, rmp(t, tW + .1, tW + .5));
+  }, D);
+}],
+
+/* ---------- rest ---------- */
+['rest', 'One: restriction', (m, D) => {
+  const p = panel(0), tC = m('cost');
+  show(lbl(p, 'One: restriction', 800, 80, { size: 34, weight: 800, fill: SC.independent, o: 0 }), .2, .5);
+  const sub = lbl(p, 'exclusion or specification: restricted selection criteria', 800, 124, { size: 22, weight: 600, fill: SC.dim, o: 0 });
+  // the study and its gate
+  const study = G(p, { o: 0 });
+  rbox(study, 900, 320, 580, 300, { stroke: SC.independent, sw: 3.5 });
+  lbl(study, 'The study', 1190, 362, { size: 26, weight: 800, fill: SC.independent });
+  const gate = G(p, { o: 0 });
+  path(gate, 'M780 330V580M840 330V580', { stroke: SC.metal, 'stroke-width': 10, 'stroke-linecap': 'round' });
+  path(gate, 'M780 360H840M780 550H840', { stroke: SC.metal, 'stroke-width': 6 });
+  lbl(gate, 'non-smokers only', 810, 300, { size: 24, weight: 800, fill: SC.sample });
+  const SMK = [0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1];
+  let si = 0, ni = 0;
+  const Q = SMK.map((s1, j) => {
+    const tok = personToken(p, { x: 600 - j * 46, y: 470, h: 50, color: s1 ? SC.confounder : SC.data, o: 0 });
+    const slot = s1 ? [430 + 70 * si++, 720] : [990 + 115 * (ni % 4), 460 + 110 * Math.floor(ni++ / 4)];
+    return { tok, s1, x0: 600 - j * 46, slot, t0: 1.6 + j * .62 };
+  });
+  const away = lbl(p, 'smokers: not enrolled', 570, 790, { size: 22, weight: 700, fill: SC.confounder, o: 0 });
+  const cost = lbl(p, 'The price: the results apply only to non-smokers', 800, 860, { size: 28, weight: 800, fill: SC.sample, o: 0 });
+  clockRun(t => {
+    setO(sub, rmp(t, 1.9, 2.3)); setO(study, rmp(t, .5, 1)); setO(gate, rmp(t, .7, 1.2));
+    Q.forEach(q => {
+      const k1 = io(rmp(t, q.t0, q.t0 + .7)), k2 = io(rmp(t, q.t0 + .8, q.t0 + 1.5));
+      let x = lrp(q.x0, 740, k1), y = 470;
+      if (q.s1) { x = lrp(x, q.slot[0], k2); y = lrp(470, q.slot[1], k2); x += 8 * Math.sin(rmp(t, q.t0 + .7, q.t0 + .95) * Math.PI * 4); }
+      else { x = lrp(x, q.slot[0], k2); y = lrp(470, q.slot[1], k2) - 40 * Math.sin(Math.PI * k2); }
+      pose(q.tok, x, y, rmp(t, .3, .8));
+      if (q.s1) q.tok.ring(rmp(t, q.t0 + .6, q.t0 + .8));
+    });
+    setO(away, rmp(t, 4.2, 4.6));
+    setO(cost, rmp(t, tC + .2, tC + .6));
+  }, D);
+}],
+
+/* ---------- match ---------- */
+['match', 'Two: matching', (m, D) => {
+  const p = panel(0), tB = m('bal');
+  show(lbl(p, 'Two: matching', 800, 80, { size: 34, weight: 800, fill: SC.independent, o: 0 }), .2, .5);
+  const pm = chipW(p, 'pair matching', { x: 690, y: 134, color: SC.sample, size: 24 });
+  const SM = [1, 1, 1, 1, 0, 0];   // the cases: four smoke
+  const POOL = [[1, 1], [0, 1], [1, 0], [0, 0], [1, 1], [0, 1], [1, 0], [0, 0], [0, 0], [1, 1], [0, 0], [1, 1]];   // [smokes, chosen]
+  lbl(p, 'Cases (heart attack)', 480, 200, { size: 25, weight: 800, fill: SC.dependent });
+  const ctlT = lbl(p, 'Controls', 900, 200, { size: 25, weight: 800, o: 0 });
+  const poolT = lbl(p, 'possible controls', 1350, 200, { size: 22, weight: 700, fill: SC.dim, o: 0 });
+  const rowY = r => 262 + r * 80;
+  const lines = SM.map((_, r) => arw(p, [520, rowY(r)], [860, rowY(r)], { color: SC.sample, w: 4, head: 0, dash: '10 8' }));
+  const cases = SM.map((s1, r) => { const tk = personToken(p, { x: 480, y: rowY(r), h: 54, color: s1 ? SC.confounder : SC.data, o: 0 }); tk.ring(1); return tk; });
+  // the pool: chosen ones in the cases' order (smokers to smoking cases, non-smokers to non-smoking cases)
+  const smQ = SM.map((s1, r) => r).filter(r => SM[r]), nsQ = SM.map((s1, r) => r).filter(r => !SM[r]);
+  let a = 0, b = 0;
+  const pool = POOL.map(([s1, ch], i) => {
+    const tk = personToken(p, { x: 1230 + (i % 4) * 80, y: 280 + Math.floor(i / 4) * 95, h: 50, color: s1 ? SC.confounder : SC.data, o: 0 });
+    const row = ch ? (s1 ? smQ[a++] : nsQ[b++]) : null;
+    return { tk, x0: 1230 + (i % 4) * 80, y0: 280 + Math.floor(i / 4) * 95, row };
+  });
+  const share = [0, 1].map(j => { const n1 = j ? pool.filter(q => q.row != null && POOL[pool.indexOf(q)][0]).length : SM.filter(Boolean).length; return lbl(p, `${n1} of ${SM.length} smoke`, j ? 900 : 480, 760, { size: 26, weight: 800, fill: SC.confounder, o: 0 }); });
+  const same = lbl(p, 'the same share of smokers', 690, 812, { size: 26, weight: 800, fill: SC.good, o: 0 });
+  clockRun(t => {
+    cases.forEach((c, r) => setO(c, rmp(t, 1.7 + .15 * r, 2.1 + .15 * r)));
+    setO(ctlT, rmp(t, 4.2, 4.6)); setO(poolT, rmp(t, 1.9, 2.3));
+    pool.forEach(q => {
+      if (q.row == null) { pose(q.tk, q.x0, q.y0, rmp(t, 1.9, 2.4) * (1 - .7 * rmp(t, 7.8, 8.4))); return; }
+      const t0 = 4.4 + q.row * .55, k = io(rmp(t, t0, t0 + .7));
+      pose(q.tk, lrp(q.x0, 900, k), lrp(q.y0, rowY(q.row), k) - 50 * Math.sin(Math.PI * k), rmp(t, 1.9, 2.4));
+    });
+    lines.forEach((l, r) => l.set(rmp(t, 5.1 + r * .55, 5.5 + r * .55)));
+    setO(pm, rmp(t, 7.9, 8.3)); pm.chip.lit(hld(t, 7.9, 9.4));
+    share.forEach(e => setO(e, rmp(t, tB + .3, tB + .7)));
+    setO(same, rmp(t, tB + 1.8, tB + 2.2));
+  }, D);
+}],
+
+/* ---------- strat ---------- */
+['strat', 'Three: stratification', (m, D) => {
+  const p = panel(0), tS = m('sm'), tN = m('ns'), tO = m('one');
+  show(lbl(p, 'Three: stratification', 800, 66, { size: 34, weight: 800, fill: SC.dependent, o: 0 }), .2, .5);
+  const sub = lbl(p, 'used after the study is completed', 800, 100, { size: 21, weight: 600, fill: SC.dim, o: 0 });
+  const crude = chipW(p, `crude risk ratio = ${sFmt(CRUDE, 1)}`, { x: 1390, y: 66, color: SC.sample, size: 22 });
+  const noEff = chipW(p, 'no effect', { x: 1390, y: 66, color: SC.good, size: 24, solid: true });
+  const PAN = [['Smokers', 110, 345, SC.confounder], ['Non-smokers', 475, 410, SC.cream]].map(([s1, y, hh, c]) => {
+    const g = G(p, { o: 0 });
+    const fr = rbox(g, 80, y, 1440, hh, { stroke: c, sw: 3 });
+    lbl(g, s1, 110, y + 36, { size: 28, weight: 800, fill: c, anchor: 'start' });
+    return { g, fr, y };
+  });
+  const B = blocks(p);
+  const demoT = GRP.map((g, i) => lbl(p, `${g.label}: ${sFmt(g.n)}`, DEMO_AT[i][0][0] + 125, 184, { size: 25, weight: 800, fill: i ? SC.cream : SC.independent }));
+  const colT = [0, 1].map(j => GRP.map((g, i) => lbl(p, i ? 'non-users' : 'pill users', STRAT_AT[i][j][0] + 100, (j ? 545 : 190) - 14, { size: 22, weight: 800, fill: i ? SC.cream : SC.independent, o: 0 })));
+  const resT = [0, 1].map(j => GRP.map((g, i) => {
+    const c = j ? g.cN.length : g.cS.length, n = j ? g.ns : g.sm, y = j ? 838 : 428;
+    return lbl(p, `${c} of ${n} = ${pc(c / n * 100)}`, STRAT_AT[i][j][0] + 100, y, { size: 22, weight: 800, fill: SC.outlier, o: 0 });
+  }));
+  const bars = [0, 1].map(j => riskPair(p, GRP.map(g => (j ? g.pN : g.pS)), { x: 1150, y: j ? 830 : 405, h: 190, bw: 110, gap: 110, dp: 0, labels: ['pill users', 'non-users'], o: 0 }));
+  clockRun(t => {
+    setO(sub, rmp(t, 2.3, 2.7));
+    setO(crude, rmp(t, .3, .7) * (1 - rmp(t, tO + .6, tO + 1)));
+    setO(noEff, rmp(t, tO + 2.9, tO + 3.3));
+    const kg = io(rmp(t, 5.4, 8.2));
+    B.forEach((bb, i) => bb.forEach((b, j) => { const [x0, y0] = DEMO_AT[i][j], [x1, y1] = STRAT_AT[i][j]; pose(b, lrp(x0, x1, kg), lrp(y0, y1, kg), 1, lrp(1, .8, kg)); b.tint(SC.confounder, j ? 0 : 1); b.cases(1); }));
+    demoT.forEach(e => setO(e, 1 - rmp(t, 4.9, 5.3)));
+    PAN.forEach((P1, j) => { setO(P1.g, rmp(t, 7.4 + .4 * j, 7.9 + .4 * j)); });
+    [hld(t, tS, tN - .2), hld(t, tN, tO - .2)].forEach((k, j) => { const w = k > .5 ? '6' : '3'; if (PAN[j].fr.getAttribute('stroke-width') !== w) PAN[j].fr.setAttribute('stroke-width', w); });
+    colT.forEach((row, j) => row.forEach(e => setO(e, rmp(t, 8.2 + .4 * j, 8.6 + .4 * j))));
+    resT[0].forEach((e, i) => setO(e, rmp(t, tS + .5 + 1.2 * i, tS + .9 + 1.2 * i)));
+    resT[1].forEach((e, i) => setO(e, rmp(t, tN + .5 + 1.2 * i, tN + .9 + 1.2 * i)));
+    bars.forEach((r, j) => { const t0 = j ? tN : tS; setO(r, rmp(t, t0 + .1, t0 + .5)); r.pose(rmp(t, t0 + .3, t0 + 1.5), rmp(t, tO + .4 + .5 * j, tO + .9 + .5 * j)); });
+  }, D);
+}],
+
+/* ---------- stat ---------- */
+['stat', 'Four: statistical methods', (m, D) => {
+  const p = panel(0), tR = m('rand');
+  show(lbl(p, 'Four: statistical methods', 800, 70, { size: 34, weight: 800, fill: SC.dependent, o: 0 }), .2, .5);
+  const up = G(p);
+  // the box first: the chips fly into it and fade there
+  const box = G(up, { o: 0 });
+  rbox(box, 560, 220, 480, 220, { stroke: SC.dependent, sw: 4 });
+  lbl(box, 'Statistical model', 800, 284, { size: 30, weight: 800 });
+  lbl(box, 'logistic regression', 800, 334, { size: 23, weight: 700, fill: SC.dim });
+  lbl(box, 'proportional hazards regression', 800, 370, { size: 23, weight: 700, fill: SC.dim });
+  statIcon(box, 'computer', { x: 800, y: 412, size: 34, color: SC.dim });
+  const INS = [['exposure: the pill', SC.independent], ['smoking', SC.confounder], ['age', SC.confounder], ['body mass index', SC.confounder]];
+  const chips = INS.map(([s1, c], i) => ({ g: chipW(up, s1, { color: c, size: 22 }), y: 200 + i * 80 }));
+  const outA = arw(up, [1046, 330], [1120, 330], { w: 5, head: 18 });
+  const res = chipW(up, `adjusted risk ratio = ${sFmt(MH, 1)}`, { x: 1320, y: 330, color: SC.good, size: 22 });
+  const resT = lbl(up, 'smoking taken into account', 1320, 382, { size: 20, weight: 700, fill: SC.dim, o: 0 });
+  // the aside: randomisation
+  const rnd = chipW(p, 'Randomisation · not on the slide', { x: 800, y: 530, color: SC.sample, size: 23 }); rnd.chip.dash(1);
+  const coin = G(p, { x: 800, y: 640, o: 0 }); statIcon(coin, 'coin', { size: 70, color: SC.sample });
+  const SMK = [1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0];
+  let cs = 0, cn = 0;
+  const toks = SMK.map((s1, i) => {
+    const side = s1 ? cs++ % 2 : cn++ % 2;
+    return { tk: personToken(p, { h: 40, color: s1 ? SC.confounder : SC.data, o: 0 }), s1, side, x0: 500 + i * 40, y0: 780 };
+  });
+  [0, 1].forEach(sd => { let q = 0; toks.forEach(o1 => { if (o1.side === sd) { o1.slot = [(sd ? 1170 : 270) + (q % 4) * 54, 700 + Math.floor(q / 4) * 64]; q++; } }); });
+  const grT = [0, 1].map(sd => { const L = toks.filter(o1 => o1.side === sd); return [lbl(p, sd ? 'group B' : 'group A', sd ? 1251 : 351, 650, { size: 24, weight: 800, o: 0 }), lbl(p, `${L.filter(o1 => o1.s1).length} of ${L.length} smoke`, sd ? 1251 : 351, 860, { size: 24, weight: 800, fill: SC.confounder, o: 0 })]; });
+  clockRun(t => {
+    setO(box, rmp(t, .3, .8));
+    chips.forEach((c, i) => { const k = io(rmp(t, 6.4 + .5 * i, 7.3 + .5 * i)); pose(c.g, lrp(250, 530, k), lrp(c.y, 330, k), rmp(t, 1 + .5 * i, 1.4 + .5 * i) * (1 - rmp(t, 7.0 + .5 * i, 7.3 + .5 * i)), lrp(1, .6, k)); });
+    outA.set(rmp(t, 9.2, 9.8)); setO(res, rmp(t, 9.6, 10)); setO(resT, rmp(t, 9.9, 10.3));
+    setO(up, 1 - .7 * rmp(t, tR, tR + .6));
+    setO(rnd, rmp(t, tR + .2, tR + .6));
+    pose(coin, 800, 640 - 30 * Math.abs(Math.sin(Math.PI * 2 * rmp(t, tR + 2.6, tR + 4.6))), rmp(t, tR + 2.4, tR + 2.8));
+    toks.forEach((o1, i) => {
+      const k = io(rmp(t, tR + 4 + .25 * i, tR + 4.7 + .25 * i));
+      pose(o1.tk, lrp(o1.x0, o1.slot[0], k), lrp(o1.y0, o1.slot[1], k) - 40 * Math.sin(Math.PI * k), rmp(t, tR + 2.6, tR + 3));
+    });
+    grT.forEach(([a1, b1]) => { setO(a1, rmp(t, tR + 4, tR + 4.4)); setO(b1, rmp(t, tR + 8.6, tR + 9)); });
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lbl(p, 'after the study: split by smoking', 330, 120, { size: 24, weight: 700, fill: SC.dim });
+  [['smokers', 0, 420], ['non-smokers', 1, 800]].forEach(([s1, j, y]) => {
+    lbl(p, s1, 330, y - 240, { size: 26, weight: 800, fill: j ? SC.cream : SC.confounder });
+    riskPair(p, GRP.map(g => (j ? g.pN : g.pS)), { x: 330, y, h: 190, bw: 90, gap: 100, dp: 0, labels: ['pill users', 'non-users'] });
+  });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-strat', prompt: ['A study has ended. The team now analyses the results separately for smokers and for non-smokers. Which method of control is this?'],
+  build: choice([['restriction'], ['matching'], ['stratification'], ['randomisation']], 2,
+    'Right. Splitting the results by the levels of the confounder, after the study, is stratification.',
+    ['Restriction works at enrolment: it would have left smokers out of the study.',
+      'Matching works when the controls are chosen, before the data are collected.', null,
+      'Randomisation assigns the exposure by chance before the study starts.']),
+}], done) }],
+
+/* ---------- wrap ---------- */
+['wrap', 'Summary', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const tree = biasTree(p, { x: 800, y: 250, s: .62, dimTo: .45 });
+  const [cx, cy] = tree.pt('confounding', 'b');
+  const conn = arw(p, [cx, cy + 6], [cx, 334], { color: SC.confounding, w: 4, head: 0 });
+  const pan = G(p, { o: 0 });
+  rbox(pan, 120, 334, 1360, 330, { stroke: SC.confounding, sw: 3 });
+  const COL3 = [[340, 'A confounder', SC.confounder, ['linked to the exposure', 'affects the outcome', 'not an intermediate link']],
+    [800, 'Design stage', SC.independent, ['restriction', 'matching', 'randomisation (aside)']], [1260, 'Analysis stage', SC.dependent, ['stratification', 'statistical methods']]];
+  const cols = COL3.map(([x, h1, c, L]) => ({ h: lbl(p, h1, x, 388, { size: 27, weight: 800, fill: c, o: 0 }), chips: L.map((s1, i) => chipW(p, s1, { x, y: 452 + i * 64, color: c, size: 22 })) }));
+  cols[1].chips[2].chip.dash(1);
+  const A = nbox(p, { x: 600, y: 780, w: 220, h: 64, title: 'Exposure', color: SC.independent, size: 24 }); put(A, { o: 0 });
+  const B = nbox(p, { x: 1000, y: 780, w: 220, h: 64, title: 'Outcome', color: SC.dependent, size: 24 }); put(B, { o: 0 });
+  const ab = arw(p, [714, 780], [884, 780], { w: 6, head: 20 });
+  const fg = fog(p, 800, 780);
+  const clear = lbl(p, 'the blur clears', 800, 860, { size: 26, weight: 800, fill: SC.good, o: 0 });
+  const TT = [[.4, 1.9], [t2 + .2, t2 + 1.6], [t3 + .2, t3 + 1.8]];
+  clockRun(t => {
+    setO(tree, rmp(t, .1, .5));
+    tree.states({ selection: 'dim', information: 'dim', association: 'hidden' }, 1).tick(['selection', 'information'], 1).glow('confounding', 1);
+    conn.set(rmp(t, .3, .7)); setO(pan, rmp(t, .5, .9));
+    cols.forEach((c, j) => { setO(c.h, rmp(t, TT[j][0], TT[j][0] + .4)); c.chips.forEach((ch, i) => setO(ch, rmp(t, TT[j][0] + .3 + i * (j ? .6 : 1.6), TT[j][0] + .7 + i * (j ? .6 : 1.6)) * (j === 1 && i === 2 ? 0 : 1))); });
+    setO(cols[1].chips[2], rmp(t, t4 + .2, t4 + .6));
+    cols.forEach((c, j) => c.chips.forEach((ch, i) => ch.chip.lit(j === 0 ? 0 : hld(t, j === 1 ? (i === 2 ? t4 + .2 : t2 + .2) : t3 + .2, j === 1 ? (i === 2 ? t4 + 2.2 : t3) : t4))));
+    setO(A, rmp(t, .8, 1.2)); setO(B, rmp(t, .8, 1.2)); ab.set(rmp(t, 1, 1.6));
+    pose(fg, 800 + 12 * Math.sin(t * .9), 780, .9 * rmp(t, 1.2, 2) * (1 - rmp(t, t4 + 2.6, t4 + 3.6)));
+    setO(clear, rmp(t, t4 + 3.2, t4 + 3.6));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => rbox(g, 980, 90, 580, 720);
+  const cap = (g, s1, c = SC.cream) => lbl(g, s1, 1270, 770, { size: 24, weight: 700, fill: c });
+  at('def', g => {
+    frame(g);
+    studyTriangle(g, { x: 1270, y: 400, s: .55, w: 950, h: 430, links: ['ab', 'ca', 'cb'], labels: { a: ['Exposure'], b: ['Outcome'], c: ['?'] } }).glow('c', 1);
+    cap(g, 'what makes the third box a confounder?');
+  });
+  at('chain', g => {
+    frame(g);
+    nbox(g, { x: 1270, y: 190, w: 320, h: 80, title: 'Oral contraceptive', color: SC.independent, size: 26 });
+    nbox(g, { x: 1270, y: 400, w: 320, h: 80, title: 'Blood pressure', color: SC.sample, size: 26 }).glow(1);
+    nbox(g, { x: 1270, y: 610, w: 320, h: 80, title: 'Heart attack', color: SC.dependent, size: 26 });
+    arw(g, [1270, 236], [1270, 350], { w: 6, head: 20 }).set(1); arw(g, [1270, 446], [1270, 560], { w: 6, head: 20 }).set(1);
+    cap(g, 'blood pressure sits on the road');
+  });
+  at('grid', g => {
+    frame(g);
+    rbox(g, 1010, 190, 245, 420, { stroke: SC.independent, sw: 3.5 }); rbox(g, 1285, 190, 245, 420, { stroke: SC.dependent, sw: 3.5 });
+    lbl(g, 'Design', 1132, 250, { size: 28, weight: 800, fill: SC.independent }); lbl(g, 'Analysis', 1407, 250, { size: 28, weight: 800, fill: SC.dependent });
+    lbl(g, 'before the data', 1132, 290, { size: 20, fill: SC.dim }); lbl(g, 'after the study', 1407, 290, { size: 20, fill: SC.dim });
+    statIcon(g, 'clipboard', { x: 1132, y: 430, size: 90, color: SC.independent }); statIcon(g, 'computer', { x: 1407, y: 430, size: 90, color: SC.dependent });
+    arw(g, [1020, 680], [1520, 680], { color: SC.dim, w: 4, head: 18 }).set(1);
+    lbl(g, 'time', 1510, 716, { size: 19, fill: SC.dim, anchor: 'end' });
+    cap(g, 'when is each method used?');
+  });
+  at('match', g => {
+    frame(g);
+    lbl(g, 'case', 1160, 170, { size: 26, weight: 800, fill: SC.dependent }); lbl(g, 'control', 1380, 170, { size: 26, weight: 800 });
+    [240, 390, 540].forEach(y => {
+      arw(g, [1200, y], [1340, y], { color: SC.sample, w: 4, head: 0, dash: '10 8' }).set(1);
+      personToken(g, { x: 1160, y, h: 64, color: SC.confounder }).ring(1);
+      personToken(g, { x: 1380, y, h: 64, color: SC.confounder });
+    });
+    cap(g, 'a smoking control for every smoking case');
+  });
+  at('rest', g => {
+    frame(g);
+    path(g, 'M1240 230V560M1300 230V560', { stroke: SC.metal, 'stroke-width': 10, 'stroke-linecap': 'round' });
+    lbl(g, 'non-smokers only', 1270, 200, { size: 24, weight: 800, fill: SC.sample });
+    [[1100, 330, 1], [1100, 450, 1]].forEach(([x, y]) => { personToken(g, { x, y, h: 60, color: SC.confounder }).ring(1); });
+    [[1420, 300], [1420, 400], [1420, 500]].forEach(([x, y]) => personToken(g, { x, y, h: 60, color: SC.data }));
+    cap(g, 'smokers are not enrolled');
+  });
+  at('crude', g => {
+    frame(g);
+    lbl(g, 'all 2,000 women', 1270, 160, { size: 26, weight: 800, fill: SC.dim });
+    riskPair(g, [GRP[0].pct, GRP[1].pct], { x: 1270, y: 620, h: 380, bw: 110, gap: 110, dp: 1, labels: ['pill users', 'non-users'] });
+    GRP.forEach((gr, i) => lbl(g, `${gr.cases} of ${sFmt(gr.n)}`, 1270 + (i ? 1 : -1) * 110, 700, { size: 21, weight: 700, fill: SC.outlier }));
+    cap(g, 'crude risk ratio = ?');
+  });
+  at('ratio', g => {
+    frame(g);
+    lbl(g, 'smokers only', 1270, 160, { size: 26, weight: 800, fill: SC.confounder });
+    riskPair(g, [GRP[0].pS, GRP[1].pS], { x: 1270, y: 620, h: 380, bw: 110, gap: 110, dp: 0, labels: ['pill users', 'non-users'] });
+    GRP.forEach((gr, i) => lbl(g, `${gr.cS.length} of ${gr.sm}`, 1270 + (i ? 1 : -1) * 110, 700, { size: 21, weight: 700, fill: SC.outlier }));
+    cap(g, 'risk ratio in this stratum = ?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('def');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-def', prompt: ['Which describes a confounding variable?'],
+    build: withPic('def', choice([['it lies on the causal path between exposure and outcome'], ['an error in measuring the outcome'], ['it is linked to the exposure and affects the outcome, but is not an intermediate link'], ['a group chosen unlike the others']], 2,
+      'Right. All three features: linked to the exposure, affects the outcome, and not an intermediate link.',
+      ['A factor on the causal path is an intermediate link, not a confounder.', 'Measurement error is information bias.', null, 'Groups that are not comparable is selection bias.'])) },
+  { id: 'p-chain', prompt: ['Oral contraceptives raise blood pressure, and high blood pressure causes heart attacks. Is blood pressure a confounder here?'],
+    build: withPic('chain', choice([['Yes: it affects the outcome'], ['No: it is an intermediate link'], ['Yes: it is linked to the exposure'], ['Only in smokers']], 1,
+      'Right. Blood pressure lies on the road from the pill to the heart attack: an intermediate link.',
+      ['It does, but it sits on the causal path, so it is not a confounder.', null,
+        'It is, but as a step the pill causes: an intermediate link.', 'Smoking has nothing to do with where blood pressure sits.'])) },
+  { id: 'p-grid', prompt: ['When is each method of control applied?'],
+    build: withPic('grid', grid([
+      { parts: ['restriction'], ans: ['d'], why: 'At enrolment.' },
+      { parts: ['matching'], ans: ['d'], why: 'When choosing controls.' },
+      { parts: ['stratification'], ans: ['a'], why: 'After the study.' },
+      { parts: ['logistic regression'], ans: ['a'], why: 'Adjusts the results.' },
+    ], [['d', 'design stage', null, 'D'], ['a', 'analysis stage', null, 'A']], { multi: false, text: true })) },
+  { id: 'p-match', prompt: ['For every case who smokes, the team finds a control who smokes. What is this?'],
+    build: withPic('match', choice([['restriction'], ['stratification'], ['pair matching'], ['a simple random sample']], 2,
+      'Right. Each case gets a control who is the same on the confounder: pair matching.',
+      ['Restriction would leave smokers out altogether.', 'Stratification splits the results after the study.', null, 'A random sample picks by chance, not by a rule.'])) },
+  { id: 'p-rest', prompt: ['Enrolling only non-smokers, so that smoking cannot blur the result, is called:'],
+    build: withPic('rest', choice([['restriction'], ['matching'], ['stratification'], ['logistic regression']], 0,
+      'Right. Restriction: the price is that the results apply only to non-smokers.',
+      [null, 'Matching keeps smokers but pairs them with smoking controls.', 'Stratification splits the results after the study.', 'Logistic regression adjusts at the analysis stage.'])) },
+  { id: 'p-crude', prompt: [`Pill users: ${GRP[0].cases} heart attacks in ${sFmt(GRP[0].n)} women. Non-users: ${GRP[1].cases} in ${sFmt(GRP[1].n)}. What is the crude risk ratio, to one decimal place?`],
+    build: withPic('crude', blanks([{ parts: ['crude risk ratio = ', { box: sFmt(CRUDE, 1) }], why: `${pc(GRP[0].pct, 1)} ÷ ${pc(GRP[1].pct, 1)} = ${sFmt(CRUDE, 1)}: nearly double, before smoking is taken into account.`, hint: 'Divide the pill users’ risk by the non-users’ risk.' }])) },
+  { id: 'p-ratio', prompt: [`Now split by smoking. Among smokers, ${GRP[0].cS.length} of ${GRP[0].sm} pill users and ${GRP[1].cS.length} of ${GRP[1].sm} non-users have a heart attack. What is the risk ratio in this stratum?`],
+    build: withPic('ratio', blanks([{ parts: ['risk ratio = ', { box: sFmt(RR_S, 0) }], why: `${pc(GRP[0].pS)} ÷ ${pc(GRP[1].pS)} = ${sFmt(RR_S, 1)}: no effect. Smoking explained all of the difference.`, hint: 'Work out each group’s risk first, then divide.' }])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>

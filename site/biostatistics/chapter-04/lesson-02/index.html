@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 4, Lesson 2: Non-probability Sampling — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 4 (Sampling), lesson 2: a hospital waiting hall of 2,000 patients and time for 60; the
+// population field and its sampling frame; the sampling tree splits into probability (five names, next lessons) and
+// non-probability (four); judgement (two researchers, two different samples of twelve, no generalizing); quota (30 men
+// and 30 women fixed in advance, the researcher still chooses who); convenience (the first 50 at the clinic door);
+// snowball (a referral chain reaching a hidden group with no list); why none of them generalizes (a random sample of
+// ten mirrors the 50 % severe population, a chosen one does not); the tree as a summary; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-04/lesson-02.md.
+const CHAPTER = { number: 402, label: '4, lesson 2', title: 'Non-probability Sampling', minutes: 7, language: 'en', lead: false, next: '../lesson-03/' };
+
+/* ---------- small helpers (pure functions of t) ---------- */
+const rmp = (t, a, b) => (t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a));
+const bmp = (t, a, b) => Math.sin(Math.PI * rmp(t, a, b));
+const hld = (t, a, b, f = .4) => rmp(t, a, a + f) * (1 - rmp(t, b - f, b));
+const lrp = (a, b, k) => a + (b - a) * k;
+const r3 = v => Math.round(v * 1000) / 1000;
+function setO(e, o) { const v = r3(o); if (st(e).o !== v) put(e, { o: v }); return e; }
+function pose(e, x, y, o, s) {
+  const S0 = st(e), v = { x: r3(x), y: r3(y) };
+  if (o != null) v.o = r3(o);
+  if (s != null) v.s = r3(s);
+  if (Object.keys(v).some(k => S0[k] !== v[k])) put(e, v);
+  return e;
+}
+const lbl = (p, str, x, y, o = {}) => T(p, str, { x, y, size: 26, weight: 700, anchor: 'middle', ...o });
+const rbox = (p, x, y, w, hh, { stroke = SC.cardEdge, fill = SC.card, sw = 3, rx = 22, fo = 1, dash } = {}) => mk('rect', { x, y, width: w, height: hh, rx, fill, 'fill-opacity': fo, stroke, 'stroke-width': sw, ...(dash ? { 'stroke-dasharray': dash } : {}) }, p);
+// an arrow from a to b that draws on with .set(k) (pure)
+function arw(p, [x1, y1], [x2, y2], { color = SC.cream, w = 5, head = 18, dash } = {}) {
+  const g = G(p), ang = Math.atan2(y2 - y1, x2 - x1), ca = Math.cos(ang), sa = Math.sin(ang);
+  const ln = path(g, 'M0 0', { stroke: color, 'stroke-width': w, fill: 'none', 'stroke-linecap': dash ? 'butt' : 'round', ...(dash ? { 'stroke-dasharray': dash } : {}) });
+  const hd = path(g, 'M0 0', { fill: color });
+  let last = -1;
+  g.set = k => {
+    k = Math.round(k * 400) / 400;
+    if (k === last) return g;
+    last = k;
+    const ex = x1 + (x2 - x1) * k, ey = y1 + (y2 - y1) * k, f = n => n.toFixed(1);
+    const hk = rmp(k, .8, 1), lx = ex - ca * head * .7 * hk, ly = ey - sa * head * .7 * hk;
+    ln.setAttribute('d', k > .002 ? `M${f(x1)} ${f(y1)}L${f(lx)} ${f(ly)}` : 'M0 0');
+    if (hk > 0) {
+      const hs = head * hk, bx = ex - ca * hs, by = ey - sa * hs, px = -sa * hs * .55, py = ca * hs * .55;
+      hd.setAttribute('d', `M${f(ex)} ${f(ey)}L${f(bx + px)} ${f(by + py)}L${f(bx - px)} ${f(by - py)}Z`);
+    } else hd.setAttribute('d', 'M0 0');
+    return g;
+  };
+  return g.set(0);
+}
+// an arrow between two token centres, kept clear of both tokens
+const link = (p, [x1, y1], [x2, y2], o = {}, gap = 24) => { const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L; return arw(p, [x1 + ux * gap, y1 + uy * gap], [x2 - ux * gap, y2 - uy * gap], o); };
+const redCross = (p, x, y, r = 18) => { const g = G(p, { x, y, o: 0 }); mk('circle', { r: r + 8, fill: SC.board, stroke: SC.bad, 'stroke-width': 4 }, g); path(g, `M${-r * .6} ${-r * .6}L${r * .6} ${r * .6}M${r * .6} ${-r * .6}L${-r * .6} ${r * .6}`, { stroke: SC.bad, 'stroke-width': 6 }); return g; };
+// one text whose words change at given times [[t, str], …]: it fades fully out before each change and back in after
+function stepTxt(p, steps, { x = 0, y = 0, size = 26, fill = SC.cream, anchor = 'middle', weight = 700 } = {}) {
+  const e = T(p, steps[0][1], { x, y, size, fill, anchor, weight, o: 0 });
+  return Object.assign(e, {
+    set(t) {
+      let i = -1;
+      for (let j = 0; j < steps.length; j++) if (t >= steps[j][0]) i = j;
+      const s1 = steps[Math.max(0, i)][1];
+      if (e.textContent !== s1) e.textContent = s1;
+      const nx = steps[i + 1] ? steps[i + 1][0] : null;
+      setO(e, i < 0 ? 0 : rmp(t, steps[i][0], steps[i][0] + .3) * (nx == null ? 1 : 1 - rmp(t, nx - .35, nx - .05)));
+      return e;
+    },
+  });
+}
+// the moments a spoken list reaches each name: [t0, t1] shared out by the names' lengths
+const spread = (names, t0, t1) => { const L = names.map(n => n.length + 4), tot = L.reduce((a, b) => a + b, 0); let acc = 0; return L.map(l => { const t = t0 + (t1 - t0) * acc / tot; acc += l; return t; }); };
+// a speech bubble with one line, its tail pointing down-left to the speaker
+function bubble(p, x, y, str, { w = 230, color = SC.cream, size = 24 } = {}) {
+  const g = G(p, { x, y, o: 0 }), hw = w / 2;
+  path(g, `M${-hw + 14} -30H${hw - 14}Q${hw} -30 ${hw} -16V16Q${hw} 30 ${hw - 14} 30H${-hw + 70}L${-hw + 40} 58L${-hw + 46} 30H${-hw + 14}Q${-hw} 30 ${-hw} 16V-16Q${-hw} -30 ${-hw + 14} -30Z`, { fill: SC.card, stroke: color, 'stroke-width': 3 });
+  lbl(g, str, 0, size * .36, { size, weight: 800, fill: color });
+  return g;
+}
+// a die (chance does the choosing): .roll(k) spins it
+function die(p, x, y, size = 64) {
+  const g = G(p, { x, y }), inner = G(g, { r: 0 }), h = size / 2, q = size * .27;
+  path(inner, `M${-h + 10} ${-h}H${h - 10}Q${h} ${-h} ${h} ${-h + 10}V${h - 10}Q${h} ${h} ${h - 10} ${h}H${-h + 10}Q${-h} ${h} ${-h} ${h - 10}V${-h + 10}Q${-h} ${-h} ${-h + 10} ${-h}Z`, { fill: SC.paper, stroke: SC.sample, 'stroke-width': 3 });
+  [[-q, -q], [q, -q], [0, 0], [-q, q], [q, q]].forEach(([cx, cy]) => mk('circle', { cx, cy, r: size * .08, fill: SC.board }, inner));
+  g.roll = k => { const v = Math.round(360 * k * 2) / 2; if (st(inner).r !== v) put(inner, { r: v }); return g; };
+  return g;
+}
+// a clinic door in its frame, open
+function door(p, x, y, { w = 120, h = 240, label = 'Clinic' } = {}) {
+  const g = G(p, { x, y });
+  rbox(g, -w / 2 - 14, -h / 2 - 14, w + 28, h + 14, { fill: SC.wall, stroke: SC.cardEdge, sw: 4, rx: 6 });
+  rbox(g, -w / 2, -h / 2, w, h, { fill: '#0a1526', stroke: 'none', sw: 0, rx: 2 });
+  path(g, `M${-w / 2} ${-h / 2}L${-w / 2 + w * .42} ${-h / 2 + 22}V${h / 2 + 10}L${-w / 2} ${h / 2}Z`, { fill: SC.wood, stroke: '#5e452e', 'stroke-width': 3 });
+  mk('circle', { cx: -w / 2 + w * .34, cy: 8, r: 5, fill: SC.metal }, g);
+  rbox(g, -62, -h / 2 - 66, 124, 38, { fill: SC.card, stroke: SC.cream, sw: 2.5, rx: 10 });
+  lbl(g, label, 0, -h / 2 - 39, { size: 22, weight: 800 });
+  return g;
+}
+// a rotated red stamp
+function stampBox(p, x, y, str, { size = 32, rot = -5 } = {}) {
+  const g = G(p, { x, y, r: rot, o: 0 }), w = str.length * size * .56 + 60;
+  rbox(g, -w / 2, -size * 1.05, w, size * 2.1, { fill: SC.board, fo: .85, stroke: SC.bad, sw: 6, rx: 12 });
+  lbl(g, str, 0, size * .36, { size, weight: 900, fill: SC.bad });
+  return g;
+}
+// the chapter's sampling tree, small, top left: non-probability lit, the lesson's method lit, the rest dim
+function treeThumb(p, leaf) {
+  const tr = samplingTree(p, { x: 330, y: 100, s: .4 });
+  tr.states({ nonprobability: 'lit', [leaf]: 'lit' }, 1, 'dim');
+  return tr;
+}
+// the beat's header: a number disc, the method's name, its other name; and the slide's definition line under it
+function methodHead(p, num, title, sub) {
+  const g = G(p, { o: 0 });
+  mk('circle', { cx: 712, cy: 78, r: 26, fill: SC.dev }, g);
+  lbl(g, String(num), 712, 89, { size: 30, weight: 800, fill: SC.board });
+  T(g, title, { x: 752, y: 92, size: 40, weight: 800, fill: SC.cream });
+  if (sub) T(g, sub, { x: 752, y: 130, size: 24, weight: 600, fill: SC.dim });
+  return g;
+}
+const defLine = (p, str) => T(p, str, { x: 752, y: 186, size: 26, weight: 700, fill: SC.dev, o: 0 });
+
+/* ---------- the numbers (computed, never typed) ---------- */
+const HALL = { N: 2000, per: 10, n: 60 };              // the hall: 2,000 patients, one figure for ten; time for 60
+HALL.figs = HALL.N / HALL.per; HALL.picks = HALL.n / HALL.per;
+const QUOTA = { men: 30, women: 30 }; QUOTA.total = QUOTA.men + QUOTA.women;
+const FIRST = 50;                                       // convenience: the first 50 at the door
+const JUDGE = 12;                                       // judgement: twelve typical patients
+// why: a population of 100, exactly half severe; a random ten and a chosen ten
+const WHY = (() => {
+  const idx = [...Array(100).keys()], rank = k => idx.slice().sort((a, b) => sHash(a, k) - sHash(b, k));
+  const severe = new Set(rank(7).slice(0, 50));
+  const random = rank(13).slice(0, 10);
+  // a person chooses: the sickest and the nearest (the right-hand columns of the grid), 8 severe and 2 mild
+  const byNear = idx.slice().sort((a, b) => (b % 10) - (a % 10) || a - b);
+  const chosen = [...byNear.filter(i => severe.has(i)).slice(0, 8), ...byNear.filter(i => !severe.has(i)).slice(0, 2)];
+  const pct = list => list.filter(i => severe.has(i)).length / list.length * 100;
+  return { idx, severe, random, chosen, pop: severe.size, pPop: severe.size / idx.length * 100, pRandom: pct(random), pChosen: pct(chosen) };
+})();
+const SEV = SC.series[2], MILD = SC.series[1];
+const pc = v => sFmt(v, 0) + ' %';
+
+/* ---------- practice and check layouts ---------- */
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+const NAMES = ['Ahmad', 'Lina', 'Omar', 'Sara', 'Yusuf', 'Hiba', 'Ali', 'Nour'];
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A hospital with 2,000 patients', (m, D) => {
+  const p = panel(0), tY = m('yard'), tF = m('field'), tT = m('tree');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  // the waiting hall: wall, windows, reception, a crowd (one figure for ten patients), the researcher
+  const hall = G(W);
+  mk('rect', { x: 0, y: 0, width: 1600, height: 520, fill: SC.wall }, hall);
+  mk('rect', { x: 0, y: 520, width: 1600, height: 380, fill: SC.floor }, hall);
+  path(hall, 'M0 520H1600', { stroke: SC.cardEdge, 'stroke-width': 4 });
+  [150, 1100].forEach(x => { rbox(hall, x - 80, 110, 160, 140, { fill: SC.window, stroke: SC.cardEdge, sw: 5, rx: 8 }); path(hall, `M${x} 110V250M${x - 80} 180H${x + 80}`, { stroke: SC.cardEdge, 'stroke-width': 4 }); });
+  rbox(hall, 1340, 470, 240, 130, { fill: SC.wood, stroke: '#5e452e', sw: 3, rx: 8 });
+  rbox(hall, 1330, 458, 260, 22, { fill: '#a07a52', stroke: '#5e452e', sw: 3, rx: 6 });
+  rbox(hall, 1390, 300, 180, 44, { fill: SC.card, stroke: SC.cream, sw: 2.5, rx: 10 });
+  lbl(hall, 'Reception', 1480, 330, { size: 22, weight: 800 });
+  const crowd = personField(W, { x: 640, y: 705, layout: 'grid', n: HALL.figs, cols: 20, w: 1040, h: 300, size: 26, color: SC.data });
+  const res = personToken(W, { x: 1260, y: 690, h: 120, prop: 'clipboard' });
+  // the six figures for the sixty: spread through the crowd
+  const six = [...Array(HALL.figs).keys()].sort((a, b) => sHash(a, 4) - sHash(b, 4)).slice(0, HALL.picks);
+  const ttl = G(W, { o: 0 });
+  lbl(ttl, 'BIOSTATISTICS · CHAPTER 4 · LESSON 2', 620, 170, { size: 22, fill: SC.dim });
+  lbl(ttl, 'Non-probability sampling', 620, 262, { size: 62, weight: 800 });
+  lbl(ttl, 'four ways a person chooses the sample', 620, 318, { size: 26, weight: 600, fill: SC.dim });
+  const cnt = readout(W, { x: 640, y: 300, value: 0, unit: ' patients', size: 56, o: 0 });
+  const key = lbl(W, `one figure = ${HALL.per} patients`, 640, 362, { size: 24, weight: 600, fill: SC.dim, o: 0 });
+  const tim = lbl(W, `time to ask: ${HALL.n}`, 1260, 800, { size: 30, weight: 800, fill: SC.sample, o: 0 });
+  const frac = lbl(W, `${sFmt(HALL.n)} of ${sFmt(HALL.N)}`, 1260, 840, { size: 24, weight: 700, fill: SC.dim, o: 0 });
+  // the population field and its sampling frame (the chapter's thread)
+  const F = personField(p, { x: 560, y: 500, w: 760, h: 440, n: 90, size: 32, label: 'population: all 2,000 patients' });
+  const fr = frameList(p, { x: 1290, y: 470, items: NAMES, title: 'Sampling frame' });
+  const more = lbl(p, `… ${sFmt(HALL.N)} names`, 1290, 470 + fr.h / 2 + 34, { size: 22, weight: 700, fill: SC.dim, o: 0 });
+  const rep = labelChip(p, 'a good sample is representative', { x: 560, y: 150, color: SC.good, size: 26 });
+  const qm = G(p, { x: 560, y: 500, o: 0 }); lbl(qm, '?', 0, 40, { size: 130, weight: 800, fill: SC.sample });
+  const qT = lbl(p, `how do we pick the ${HALL.n}?`, 1290, 150, { size: 30, weight: 800, fill: SC.sample, o: 0 });
+  // the tree: the root and its two families
+  const tr = samplingTree(p, { x: 820, y: 330, s: .95 });
+  const tq = 20.84;   // "The slide splits the methods into two families."
+  clockRun(t => {
+    setO(ttl, rmp(t, .2, .9) * (1 - rmp(t, tY - .3, tY + .2)));
+    setO(cnt, rmp(t, tY + .2, tY + .6)); cnt.set(Math.round(HALL.N * io(rmp(t, tY + .3, tY + 2.1)) / HALL.per) * HALL.per);
+    setO(key, rmp(t, tY + 1.6, tY + 2));
+    crowd.mark(crowd.base.map((_, i) => i), SC.population, rmp(t, tY + .2, tY + 1.2));
+    crowd.pick(six, rmp(t, tY + 3.6, tY + 4.2));
+    res.glow(hld(t, tY + 2.4, tY + 5.6)).lift(bmp(t, tY + 2.4, tY + 3) * .5);
+    setO(tim, rmp(t, tY + 3.8, tY + 4.2)); setO(frac, rmp(t, tY + 4.3, tY + 4.7));
+    setO(W, 1 - rmp(t, tF + .5, tF + 1.2));
+    // the field and the frame
+    setO(F, rmp(t, tF + .7, tF + 1.4) * (1 - rmp(t, tq, tq + .6)));
+    F.outline(rmp(t, tF + 1, tF + 1.6)).grow(1);
+    setO(fr, rmp(t, tF + 2.6, tF + 3) * (1 - rmp(t, tq, tq + .6)));
+    fr.build(rmp(t, tF + 2.7, tF + 4.2)).scan(rmp(t, tF + 4.2, tF + 5.4));
+    setO(more, rmp(t, tF + 4.4, tF + 4.8) * (1 - rmp(t, tq, tq + .6)));
+    setO(rep, rmp(t, tT + .3, tT + .7) * (1 - rmp(t, tq, tq + .5))); rep.lit(hld(t, tT + .7, tT + 3.2));
+    pose(qm, 560, 500 - 10 * Math.sin(Math.max(0, t - 18.6) * 2.4), rmp(t, 18.6, 19.1) * (1 - rmp(t, tq, tq + .5)));
+    setO(qT, rmp(t, 18.8, 19.2) * (1 - rmp(t, tq, tq + .5)));
+    // the tree: the root and two families come in
+    tr.build(0).show('sampling', rmp(t, tq + .3, tq + .8)).show(['probability', 'nonprobability'], rmp(t, tq + .8, tq + 1.5));
+  }, D);
+  cam.to({ x: 640, y: 700, z: 2.2 }, tF - .2, 1.5);
+}],
+
+/* ---------- split ---------- */
+['split', 'Two families of sampling', (m, D) => {
+  const p = panel(0), tP = m('prob'), tN = m('non'), tQ = m('four');
+  const tr = samplingTree(p, { x: 820, y: 330, s: .95 });
+  const P5 = ['simple', 'systematic', 'stratified', 'cluster', 'multistage'], T5 = spread(['simple random', 'systematic', 'stratified', 'cluster', 'and multistage'], 11.4, 15.9);
+  const Q4 = ['judgement', 'quota', 'convenience', 'snowball'], T4 = spread(['judgement', 'quota', 'convenience', 'and snowball'], 24.3, 27.3);
+  // under the probability branch: a die, chance chooses; the next two lessons
+  const L = G(p, { o: 0 });
+  const dd = die(L, 300, 600, 70);
+  T(L, 'chance does the choosing', { x: 360, y: 610, size: 28, weight: 800, fill: SC.sample });
+  const nx = labelChip(p, 'lessons three and four', { x: 440, y: 690, color: SC.sample, size: 22 });
+  // under the non-probability branch: a person chooses
+  const R = G(p, { o: 0 });
+  const who = personToken(R, { x: 1000, y: 610, h: 90, prop: 'clipboard', color: SC.dev });
+  T(R, 'a person chooses,', { x: 1060, y: 600, size: 28, weight: 800, fill: SC.dev });
+  T(R, 'or circumstances do', { x: 1060, y: 638, size: 24, weight: 700, fill: SC.dim });
+  // the question asked of each method
+  const Q = G(p, { o: 0 });
+  rbox(Q, 330, 740, 940, 96, { stroke: SC.sample, sw: 3, rx: 48 });
+  lbl(Q, 'Can it speak for the whole population?', 800, 800, { size: 34, weight: 800, fill: SC.sample });
+  clockRun(t => {
+    tr.build(0).show(['sampling', 'probability', 'nonprobability'], 1);
+    P5.forEach((id, i) => tr.show(id, rmp(t, T5[i], T5[i] + .4)));
+    Q4.forEach((id, i) => tr.show(id, rmp(t, T4[i], T4[i] + .4)));
+    tr.glow('probability', Math.max(hld(t, .3, 3.8), hld(t, tP, tN - .4)));
+    tr.glow('nonprobability', Math.max(hld(t, 3.8, 7.2), rmp(t, tN, tN + .5)));
+    tr.glow('nonprobLeaves', hld(t, tQ + .2, tQ + 3.6));
+    tr.states({ prob: 'dim' }, rmp(t, tN - .6, tN + .4));
+    setO(L, rmp(t, tP + .3, tP + .8) * (1 - .7 * rmp(t, tN - .6, tN + .4)));
+    dd.roll(io(rmp(t, tP + .4, tP + 1.6)));
+    setO(nx, rmp(t, 16.7, 17.1) * (1 - .7 * rmp(t, tN - .6, tN + .4)));
+    setO(R, rmp(t, tN + .3, tN + .8));
+    who.glow(hld(t, tN + .6, tN + 4.4));
+    setO(Q, rmp(t, tQ + 2.6, tQ + 3.1));
+  }, D);
+}],
+
+/* ---------- judge ---------- */
+['judge', 'Judgement (purposive) sampling', (m, D) => {
+  const p = panel(0), t2 = m('j2'), t3 = m('j3'), t4 = m('j4'), t5 = m('j5');
+  const th = treeThumb(p, 'judgement');
+  const hd = methodHead(p, 1, 'Judgement sampling', 'also called purposive sampling');
+  const df = defLine(p, 'chosen by the researcher’s own judgement');
+  const F = personField(p, { x: 560, y: 540, w: 620, h: 420, n: 60, size: 34, label: 'patients with diabetic foot ulcers' });
+  const r1 = personToken(p, { x: 140, y: 480, h: 110, prop: 'clipboard' });
+  const b1 = bubble(p, 170, 330, 'my judgement', { color: SC.sample });
+  const r2 = personToken(p, { x: 140, y: 720, h: 100, prop: 'clipboard', color: SC.dependent });
+  const A = [...Array(JUDGE).keys()];   // the twelve in the middle: "the most typical"
+  const B = [...Array(F.n).keys()].filter(i => i >= 24).sort((a, b) => sHash(a, 5) - sHash(b, 5)).slice(0, JUDGE);
+  // the two samples, side by side on the right
+  const bxA = G(p, { o: 0 });
+  rbox(bxA, 1070, 320, 440, 180, { stroke: SC.sample, sw: 3 });
+  lbl(bxA, `researcher 1: ${A.length} patients`, 1290, 354, { size: 22, weight: 800, fill: SC.sample });
+  const bxB = G(p, { o: 0 });
+  rbox(bxB, 1070, 560, 440, 180, { stroke: SC.dependent, sw: 3 });
+  lbl(bxB, `researcher 2: ${B.length} patients`, 1290, 594, { size: 22, weight: 800, fill: SC.dependent });
+  p.insertBefore(bxA, F); p.insertBefore(bxB, F);   // the boxes sit under the field, so the tokens land on top
+  const slotB = i => [1290 + (i % 6 - 2.5) * 39, 660 + (Math.floor(i / 6) - .5) * 43];
+  const copies = B.map(i => ({ i, tok: personToken(p, { h: 34, color: SC.dependent, o: 0 }), from: F.pt(i) }));
+  const best = labelChip(p, 'the best sample, in her opinion', { x: 1290, y: 285, color: SC.sample, size: 20 });
+  const another = lbl(p, 'another researcher, another sample', 1290, 785, { size: 22, weight: 700, fill: SC.dependent, o: 0 });
+  const ar = arw(p, [1060, 540], [890, 540], { color: SC.cream, w: 5 });
+  const cx = redCross(p, 975, 540, 16);
+  const cap = lbl(p, 'so the results cannot be generalized to the whole population', 800, 866, { size: 28, weight: 800, fill: SC.bad, o: 0 });
+  const tB = 21.74, tP = 12.9;   // "Another researcher would pick different patients."; "picks the twelve"
+  clockRun(t => {
+    setO(th, rmp(t, .1, .6)); setO(hd, rmp(t, .1, .6));
+    th.glow('judgement', hld(t, .3, 3.6));
+    setO(df, rmp(t, t2 + .3, t2 + .7));
+    setO(F, rmp(t, .4, 1)); F.outline(rmp(t, t3 + .2, t3 + .8));
+    setO(r1, rmp(t, t2, t2 + .4)); r1.glow(hld(t, t2 + .4, t2 + 4.6) + hld(t, tP, tP + 3.6)).lift(bmp(t, tP - .4, tP + .2) * .4);
+    setO(b1, rmp(t, t2 + .9, t2 + 1.3) * (1 - rmp(t, t4 + 4.4, t4 + 4.8)));
+    F.pick(A, rmp(t, tP, tP + 1.2));
+    F.sampleTo(A, [1290, 441], rmp(t, tP + 1.6, t4 - .2), 6);
+    setO(bxA, rmp(t, tP + 1.2, tP + 1.7));
+    setO(best, rmp(t, t4 + .2, t4 + .6)); best.lit(hld(t, t4 + .6, t4 + 3.2)).dash(rmp(t, 20.3, 20.4));
+    // the second researcher picks different patients: copies leave the field for the second box
+    setO(r2, rmp(t, tB - .2, tB + .3)); r2.glow(hld(t, tB + .2, tB + 2.6));
+    const kM = rmp(t, tB + .2, tB + .8), kGo = t >= tB + 1 ? 1 : 0;
+    F.mark(B, SC.dependent, kM).mark(B, SC.board, kGo);
+    setO(bxB, rmp(t, tB + .6, tB + 1.1));
+    copies.forEach(({ tok, from }, j) => {
+      const t0 = tB + 1 + j * .1, k = io(rmp(t, t0, t0 + .8)), [tx, ty] = slotB(j);
+      pose(tok, lrp(from[0], tx, k), lrp(from[1], ty, k) - 60 * Math.sin(Math.PI * k), kGo);
+    });
+    setO(another, rmp(t, tB + 2.2, tB + 2.6));
+    ar.set(rmp(t, t5 + .2, t5 + 1)); setO(cx, rmp(t, t5 + 1, t5 + 1.3));
+    setO(cap, rmp(t, t5 + 1.4, t5 + 1.8));
+  }, D);
+}],
+
+/* ---------- quota ---------- */
+['quota', 'Quota sampling', (m, D) => {
+  const p = panel(0), t2 = m('q2'), t3 = m('q3'), t4 = m('q4');
+  const th = treeThumb(p, 'quota');
+  const hd = methodHead(p, 2, 'Quota sampling', '');
+  const df = defLine(p, 'a predetermined sample');
+  const F = personField(p, { x: 470, y: 560, w: 640, h: 440, n: 120, size: 28 });
+  const res = personToken(p, { x: 80, y: 560, h: 100, prop: 'clipboard' });
+  const men = [...Array(F.n).keys()].filter(i => i % 2 === 0), women = [...Array(F.n).keys()].filter(i => i % 2 === 1);
+  // the researcher fills each quota from the people nearest to her (smallest x): her choice
+  const near = (list, q) => list.slice().sort((a, b) => F.base[a][0] - F.base[b][0]).slice(0, q);
+  const pickM = near(men, QUOTA.men), pickW = near(women, QUOTA.women);
+  const legend = G(p, { o: 0 });
+  labelChip(legend, 'men', { x: 290, y: 828, color: MILD, size: 20 }); labelChip(legend, 'women', { x: 400, y: 828, color: SEV, size: 20 });
+  const clip = clipboard(p, { x: 990, y: 400, title: 'Quota', rows: [['Men', sFmt(QUOTA.men)], ['Women', sFmt(QUOTA.women)], ['Total', sFmt(QUOTA.total)]] });
+  const alt = lbl(p, 'or: 20 people in each age group', 990, 584, { size: 22, weight: 700, fill: SC.dim, o: 0 });
+  const still = lbl(p, 'but the researcher still chooses who', 990, 652, { size: 24, weight: 800, fill: SC.sample, o: 0 });
+  // the two quota boxes: 30 empty slots each, filling in turn
+  const FT = [t3 + .4, t3 + 5.6];
+  const boxes = [[QUOTA.men, 'men', MILD, 330, pickM], [QUOTA.women, 'women', SEV, 610, pickW]].map(([q, name, col, cy, picks]) => {
+    const g = G(p, { o: 0 });
+    rbox(g, 1210, cy - 130, 300, 260, { stroke: col, sw: 3 });
+    T(g, name, { x: 1232, y: cy - 92, size: 26, weight: 800, fill: col });
+    const ro = readout(g, { x: 1490, y: cy - 92, value: '', size: 26, color: col, anchor: 'end' });
+    const slot = i => [1360 + (i % 6 - 2.5) * 38, cy + 22 + (Math.floor(i / 6) - 2) * 38];
+    const toks = [];
+    for (let i = 0; i < q; i++) { const [x, y] = slot(i); mk('circle', { cx: x, cy: y, r: 15, fill: 'none', stroke: SC.faint, 'stroke-width': 2, 'stroke-dasharray': '4 4' }, g); toks.push(personToken(g, { x, y, h: 30, color: col, o: 0 })); }
+    return { g, ro, toks, q, picks };
+  });
+  const tag = labelChip(p, 'the lecture: not used in the medical field', { x: 800, y: 845, color: SC.dim, size: 22 });
+  clockRun(t => {
+    setO(th, rmp(t, .1, .6)); setO(hd, rmp(t, .1, .6));
+    th.glow('quota', hld(t, .3, 3.4)).dash('quota', rmp(t, 22.5, 22.6));
+    setO(df, rmp(t, 3.7, 4.1));
+    setO(F, rmp(t, .4, 1)); setO(res, rmp(t, .6, 1.1));
+    const kc = rmp(t, t2 + .2, t2 + .9);
+    F.mark(men, MILD, kc).mark(women, SEV, kc);
+    setO(legend, kc);
+    setO(clip, rmp(t, t2, t2 + .4)); clip.fill(rmp(t, t2 + .5, t2 + 2.8)).hiRow(2, hld(t, t2 + 2.6, t2 + 5));
+    setO(alt, rmp(t, 9.1, 9.5));
+    // the quotas fill: men then women; each placed token's original is ringed in the field
+    const ringed = [];
+    boxes.forEach((b, j) => {
+      setO(b.g, rmp(t, t2 + .6 + .3 * j, t2 + 1.1 + .3 * j));
+      const t0 = FT[j], dur = 4.6;
+      let c = 0;
+      b.toks.forEach((tok, i) => { const ti = t0 + dur * i / b.q, k = rmp(t, ti, ti + .25); setO(tok, k); if (t >= ti) { c++; ringed.push(b.picks[i]); } });
+      b.ro.set(`${c} / ${b.q}`);
+    });
+    F.ring(ringed, 1, SC.sample);
+    res.glow(hld(t, t3, t3 + 10.4));
+    setO(still, rmp(t, 15.4, 15.8));
+    setO(tag, rmp(t, t4 + .3, t4 + .7)); tag.dash(1);
+  }, D);
+}],
+
+/* ---------- qc1 ---------- */
+['qc1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lbl(p, 'a migraine clinic', 310, 170, { size: 30, weight: 800, fill: SC.cream });
+  const F = personField(p, { x: 310, y: 450, w: 480, h: 320, n: 30, size: 32 });
+  F.pick([0, 1, 2, 3, 4, 5], 1);
+  personToken(p, { x: 100, y: 720, h: 100, prop: 'clipboard' });
+  put(bubble(p, 250, 610, 'the most typical', { w: 250, size: 22, color: SC.sample }), { o: 1 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-judge', prompt: ['A researcher studying migraine walks the clinic and picks the patients she thinks are the most typical. Which method is this?'],
+  build: choice([['quota sampling'], ['judgement (purposive) sampling'], ['convenience sampling'], ['snowball sampling']], 1,
+    'Right. Her own judgement decides who is in: judgement, or purposive, sampling.',
+    ['Quota sampling fixes numbers for each group in advance. Here no numbers are fixed: she picks whom she thinks typical.', null,
+      'Convenience takes whoever is easy to reach. She is choosing on purpose, by her own judgement.',
+      'Snowball grows by referrals, one person naming the next. Nobody refers anyone here.']),
+}], done) }],
+
+/* ---------- conv ---------- */
+['conv', 'Convenience sampling', (m, D) => {
+  const p = panel(0), t2 = m('c2'), t3 = m('c3'), t4 = m('c4'), t5 = m('c5');
+  const th = treeThumb(p, 'convenience');
+  const hd = methodHead(p, 3, 'Convenience sampling', '');
+  const df = defLine(p, 'units that are easily available and accessible');
+  const F = personField(p, { x: 420, y: 560, w: 560, h: 420, n: 100, size: 30, label: 'all the clinic’s patients' });
+  door(p, 850, 570);
+  const stu = personToken(p, { x: 975, y: 690, h: 96, prop: 'clipboard' });
+  // the first fifty to walk in: the fifty nearest the door
+  const near = [...Array(F.n).keys()].sort((a, b) => F.base[b][0] - F.base[a][0] || a - b).slice(0, FIRST);
+  const bx = G(p, { o: 0 });
+  rbox(bx, 1050, 430, 420, 290, { stroke: SC.sample, sw: 3 });
+  p.insertBefore(bx, F);
+  const cnt = readout(bx, { x: 1260, y: 470, label: 'first ', value: 0, unit: ' patients', size: 26, color: SC.sample });
+  const ins = G(p, { o: 0 });
+  statIcon(ins, 'school', { x: 1078, y: 764, size: 44, color: SC.dim });
+  T(ins, 'or: a lecturer surveys her own class', { x: 1112, y: 772, size: 22, weight: 700, fill: SC.dim });
+  const chips = [['no extra effort', 1130, t4 + .2], ['quick', 1318, t5 + .1], ['cheap', 1430, t5 + .8]].map(([s1, x, t0]) => ({ c: labelChip(p, s1, { x, y: 832, color: SC.sample, size: 22 }), t0 }));
+  const qs = [[220, 470], [190, 610], [290, 730], [330, 380]].map(([x, y]) => lbl(p, '?', x, y, { size: 46, weight: 800, fill: SC.sample, o: 0 }));
+  const cap = stepTxt(p, [[22.1, 'the hard to reach are left out'], [25.8, 'Sunday-morning patients ≠ all the patients']], { x: 420, y: 846, size: 26, fill: SC.cream, weight: 800 });
+  clockRun(t => {
+    setO(th, rmp(t, .1, .6)); setO(hd, rmp(t, .1, .6));
+    th.glow('convenience', hld(t, .3, 2.6));
+    setO(df, rmp(t, t2 + .3, t2 + .7));
+    setO(F, rmp(t, .4, 1)); F.outline(rmp(t, .6, 1.2));
+    setO(stu, rmp(t, t2, t2 + .4)); stu.glow(hld(t, t3, t3 + 4.4));
+    F.pick(near, rmp(t, t2 + 1.4, t2 + 2.4));
+    const ks = rmp(t, t3 + .5, t3 + 5.4);
+    F.sampleTo(near, [1260, 590], ks, 10);
+    // a token lands when its own stagger window ends (the kit's sampleTo: window .5 wide, starts at i/m × .5)
+    cnt.set(near.filter((_, i) => ks >= i / FIRST * .5 + .5).length);
+    setO(bx, rmp(t, t3, t3 + .5));
+    setO(ins, rmp(t, 12.7, 13.1));
+    chips.forEach(({ c, t0 }) => setO(c, rmp(t, t0, t0 + .4)));
+    F.dim(rmp(t, 22.1, 22.8) * .8);
+    qs.forEach((q, i) => setO(q, rmp(t, 22.3 + .25 * i, 22.6 + .25 * i)));
+    cap.set(t);
+  }, D);
+}],
+
+/* ---------- snow ---------- */
+['snow', 'Snowball sampling', (m, D) => {
+  const p = panel(0), t2 = m('s2'), t3 = m('s3'), t4 = m('s4'), t5 = m('s5'), t6 = m('s6');
+  const th = treeThumb(p, 'snowball');
+  const hd = methodHead(p, 4, 'Snowball sampling', '');
+  const df = defLine(p, 'each person refers the next');
+  const F = personField(p, { x: 760, y: 565, w: 1150, h: 500, n: 110, size: 28 });
+  // the chain: [target point, parent node, the moment it is reached]; each node is the field's token nearest its point
+  const NODES = [
+    [[420, 565], -1, t2 + .6],
+    [[560, 440], 0, t3 + .6], [[590, 690], 0, t4 + .9],
+    [[730, 370], 1, 21.3], [[760, 520], 1, 21.8], [[790, 660], 2, 22.3], [[750, 790], 2, 22.8],
+    [[930, 430], 4, t5 + .3], [[950, 590], 4, t5 + .8], [[900, 760], 6, t5 + 1.3],
+    [[1080, 520], 8, t5 + 1.9], [[1140, 640], 8, t5 + 2.4], [[1230, 550], 10, t5 + 2.9], [[1200, 720], 11, t5 + 3.4], [[1290, 640], 12, t5 + 3.9],
+  ];
+  const used = new Set();
+  const nearestTok = ([x, y]) => { let b = -1, bd = 1e9; for (let i = 0; i < F.n; i++) { if (used.has(i)) continue; const [px, py] = F.pt(i), d = (px - x) ** 2 + (py - y) ** 2; if (d < bd) { bd = d; b = i; } } used.add(b); return b; };
+  const nodes = NODES.map(([pt, par, t0]) => { const i = nearestTok(pt); return { i, at: F.pt(i), par, t0 }; });
+  const hid = G(p, { o: 0 });
+  mk('ellipse', { cx: 1185, cy: 625, rx: 165, ry: 140, fill: SC.dev, 'fill-opacity': .08, stroke: SC.dev, 'stroke-width': 3, 'stroke-dasharray': '10 8' }, hid);
+  lbl(hid, 'a hidden group: a rare disease', 1185, 462, { size: 24, weight: 800, fill: SC.dev });
+  const arrows = nodes.map(nd => (nd.par < 0 ? null : link(p, nodes[nd.par].at, nd.at, { color: SC.sample, w: 4, head: 15 })));
+  const gold = nodes.map(nd => personToken(p, { x: nd.at[0], y: nd.at[1], h: 28, color: SC.sample, o: 0 }));
+  const who = stepTxt(p, [[t2 + 2.6, 'a doctor?'], [t2 + 3.7, 'a musician?'], [t2 + 4.8, 'a cancer patient?'], [t2 + 6.3, 'chosen by judgement']], { x: nodes[0].at[0] - 10, y: nodes[0].at[1] + 58, size: 24, fill: SC.sample, weight: 800 });
+  const ref = lbl(p, 'referral', (nodes[0].at[0] + nodes[1].at[0]) / 2 - 64, (nodes[0].at[1] + nodes[1].at[1]) / 2 - 10, { size: 22, weight: 800, fill: SC.sample, o: 0 });
+  const cap = stepTxt(p, [[t3 + .3, 'each person refers the next'], [t4 + .3, 'ask each one for references'], [t5 + .3, 'the chain grows until the sample is adequate'], [t6 + .3, 'it reaches a hidden group with no list']], { x: 760, y: 866, size: 28, weight: 800 });
+  // the snowball and its count
+  const ball = G(p, { x: 1470, y: 520 });
+  const ballC = mk('circle', { r: 20, fill: SC.paper, stroke: SC.dim, 'stroke-width': 3 }, ball);
+  const cnt = readout(p, { x: 1470, y: 640, label: 'sample: ', value: 0, size: 26, color: SC.sample });
+  const noList = G(p, { o: 0 });
+  statIcon(noList, 'list', { x: 1470, y: 740, size: 56, color: SC.dim });
+  const nlx = redCross(noList, 1500, 718, 12); put(nlx, { o: 1 });
+  lbl(noList, 'no list', 1470, 806, { size: 22, weight: 800, fill: SC.dim });
+  clockRun(t => {
+    setO(th, rmp(t, .1, .6)); setO(hd, rmp(t, .1, .6));
+    th.glow('snowball', hld(t, .3, 2.4));
+    setO(df, rmp(t, t3 + .2, t3 + .6));
+    setO(F, rmp(t, .3, .9)); F.dim(rmp(t, 1, 2) * .6);
+    let n = 0;
+    nodes.forEach((nd, j) => {
+      const k = rmp(t, nd.t0, nd.t0 + .35);
+      if (t >= nd.t0) n++;
+      setO(gold[j], k); gold[j].glow(k * (.4 + .6 * bmp(t, nd.t0, nd.t0 + 1.2)));
+      if (arrows[j]) arrows[j].set(rmp(t, nd.t0 - .6, nd.t0));
+    });
+    who.set(t); setO(who, st(who).o * (1 - rmp(t, t4, t4 + .4)));
+    setO(ref, rmp(t, t3 + .6, t3 + 1) * (1 - rmp(t, t4, t4 + .4)));
+    cap.set(t);
+    cnt.set(n);
+    const rb = r3(20 + 36 * Math.sqrt(n / nodes.length));
+    if (ballC._r !== rb) { ballC.setAttribute('r', rb); ballC._r = rb; }
+    setO(ball, rmp(t, t2 + .6, t2 + 1)); setO(cnt, rmp(t, t2 + .6, t2 + 1));
+    setO(hid, rmp(t, t6 + .2, t6 + .8));
+    setO(noList, rmp(t, t6 + 3.4, t6 + 3.8));
+  }, D);
+}],
+
+/* ---------- qc2 ---------- */
+['qc2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lbl(p, 'a rare condition', 310, 170, { size: 30, weight: 800, fill: SC.cream });
+  const PTS = [[310, 290], [190, 450], [430, 450], [110, 620], [250, 620], [370, 620], [510, 620]], PAR = [-1, 0, 0, 1, 1, 2, 2];
+  PTS.forEach((pt, i) => { if (PAR[i] >= 0) link(p, PTS[PAR[i]], pt, { color: SC.sample, w: 4, head: 15 }, 32).set(1); });
+  PTS.forEach(([x, y]) => personToken(p, { x, y, h: 44, color: SC.sample }));
+  lbl(p, 'one patient introduces two more,', 310, 740, { size: 24, weight: 700, fill: SC.dim });
+  lbl(p, 'who introduce others', 310, 776, { size: 24, weight: 700, fill: SC.dim });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-snow', prompt: ['A researcher studying a rare condition interviews one patient, who introduces two more, who introduce others. Which method is this?'],
+  build: choice([['judgement sampling'], ['convenience sampling'], ['snowball sampling'], ['quota sampling']], 2,
+    'Right. Each participant refers the next and the chain grows: snowball sampling, made for hard-to-reach groups.',
+    ['Judgement picks only the first person here. After that, the participants choose the next ones by referral.',
+      'Convenience takes whoever is easy to reach. People with a rare condition are not: they are found through each other.', null,
+      'Quota fixes numbers for groups in advance. Here the sample grows through referrals.']),
+}], done) }],
+
+/* ---------- why ---------- */
+['why', 'Why none of them generalizes', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4'), t5 = m('w5');
+  const ttl = lbl(p, 'Why can’t these four be generalized?', 800, 80, { size: 40, weight: 800, fill: SC.cream, o: 0 });
+  // the population: 100 patients, half severe
+  lbl(p, `population: ${WHY.idx.length} patients`, 300, 186, { size: 26, weight: 800 });
+  const F = personField(p, { x: 300, y: 440, layout: 'grid', n: WHY.idx.length, cols: 10, w: 420, h: 420, size: 32 });
+  const sev = WHY.idx.filter(i => WHY.severe.has(i)), mild = WHY.idx.filter(i => !WHY.severe.has(i));
+  F.mark(sev, SEV, 1).mark(mild, MILD, 1);
+  labelChip(p, 'severe', { x: 200, y: 838, color: SEV, size: 20 }); labelChip(p, 'mild', { x: 320, y: 838, color: MILD, size: 20 });
+  // a stacked bar: the severe share of a group, computed
+  const bar = (x, y, w, pct, label) => {
+    const g = G(p, { o: 0 });
+    mk('rect', { x, y: y - 17, width: w, height: 34, rx: 8, fill: MILD }, g);
+    const f = mk('rect', { x, y: y - 17, width: 0, height: 34, rx: 8, fill: SEV }, g);
+    const tx = T(g, label + pc(pct) + ' severe', { x: x + w / 2, y: y + 50, size: 24, weight: 800, anchor: 'middle', fill: SC.cream });
+    g.fill = k => { const v = r3(w * pct / 100 * k); if (f._w !== v) { f.setAttribute('width', v); f._w = v; } setO(tx, rmp(k, .8, 1)); return g; };
+    return g;
+  };
+  const bPop = bar(90, 700, 420, WHY.pPop, '');
+  // two rows on the right: chance chooses, a person chooses
+  const rowY = [290, 560], slot = (r, j) => [810 + j * 38, rowY[r]];
+  const RA = G(p, { o: 0 }); const dd = die(RA, 680, rowY[0], 66);
+  lbl(RA, 'chance chooses', 680, rowY[0] + 72, { size: 22, weight: 800, fill: SC.sample });
+  const RB = G(p, { o: 0 }); const ps = personToken(RB, { x: 680, y: rowY[1], h: 86, prop: 'clipboard', color: SC.dev });
+  lbl(RB, 'a person chooses', 680, rowY[1] + 72, { size: 22, weight: 800, fill: SC.dev });
+  const bA = bar(1230, rowY[0], 290, WHY.pRandom, 'random 10: ');
+  const bB = bar(1230, rowY[1], 290, WHY.pChosen, 'chosen 10: ');
+  const cp = (list, r, t0) => list.map((i, j) => ({ i, j, r, t0: t0 + j * .14, tok: personToken(p, { h: 32, color: WHY.severe.has(i) ? SEV : MILD, o: 0 }), from: F.pt(i) }));
+  const flyA = cp(WHY.random, 0, t2 + 1.2), flyB = cp(WHY.chosen, 1, t4 + .4);
+  // the four methods, and what a person tends to choose
+  const ML = ['judgement', 'quota', 'convenience', 'snowball'], MX = [820, 970, 1130, 1290];
+  const meth = ML.map((s1, i) => labelChip(p, s1, { x: MX[i], y: 455, color: SC.dev, size: 20 }));
+  const WH = [['the sickest', 870, 640], ['the nearest', 1060, 640], ['the friendliest', 870, 690], ['the most alike', 1060, 690]];
+  const whyT = spread(WH.map(w => w[0]), t4 + .4, t4 + 4.2);
+  const wh = WH.map(([s1, x, y]) => lbl(p, s1, x, y, { size: 22, weight: 700, fill: SC.dim, o: 0 }));
+  const c1 = stepTxt(p, [[t5 + .3, 'not a small copy of the population: possible bias'], [26.7, 'fine for quick, exploratory work and hard-to-reach groups']], { x: 1060, y: 800, size: 26, weight: 800, fill: SC.cream });
+  const c2 = lbl(p, 'not for conclusions about everyone', 1060, 845, { size: 26, weight: 800, fill: SC.bad, o: 0 });
+  clockRun(t => {
+    setO(ttl, rmp(t, .2, .7));
+    setO(F, rmp(t, .4, 1)); bPop.fill(rmp(t, 2.2, 3.6)); setO(bPop, rmp(t, 2, 2.4));
+    F.ring(WHY.random, rmp(t, t2 + .6, t2 + 1.1), SC.sample);
+    setO(RA, rmp(t, t2, t2 + .4)); dd.roll(io(rmp(t, t2 + .2, t2 + 1.2)));
+    setO(RB, rmp(t, t3, t3 + .4)); ps.glow(hld(t, t3 + .3, t5));
+    [...flyA, ...flyB].forEach(({ j, r, t0, tok, from }) => {
+      const k = io(rmp(t, t0, t0 + .8)), [tx, ty] = slot(r, j);
+      pose(tok, lrp(from[0], tx, k), lrp(from[1], ty, k) - 70 * Math.sin(Math.PI * k), rmp(t, t0, t0 + .1));
+    });
+    setO(bA, rmp(t, t2 + 3.4, t2 + 3.8)); bA.fill(rmp(t, t2 + 3.6, t2 + 5));
+    meth.forEach((c, i) => { setO(c, rmp(t, t3 + .3 + .3 * i, t3 + .7 + .3 * i)); c.lit(hld(t, t3 + .8 + .5 * i, t3 + 2 + .5 * i)); });
+    wh.forEach((e, i) => setO(e, rmp(t, whyT[i], whyT[i] + .4)));
+    setO(bB, rmp(t, t4 + 2.4, t4 + 2.8)); bB.fill(rmp(t, t4 + 2.6, t4 + 4));
+    c1.set(t); setO(c2, rmp(t, 27.2, 27.6));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'Summary', (m, D) => {
+  const p = panel(0), t2 = m('r2'), t3 = m('r3'), t4 = m('r4'), t5 = m('r5'), t6 = m('r6');
+  const tr = samplingTree(p, { x: 820, y: 250, s: .95 });
+  const nr = lbl(p, 'non-probability: the choice is not random', 1200, 470, { size: 26, weight: 800, fill: SC.dev, o: 0 });
+  const CARDS = [['judgement', 'Judgement', ['the researcher decides', 'what is best']], ['quota', 'Quota', ['a predetermined sample', 'lecture: not used in medicine']], ['convenience', 'Convenience', ['whoever is easy', 'to reach']], ['snowball', 'Snowball', ['each person refers', 'the next']]];
+  const TT = [t2, t3, t4, t5];
+  const cards = CARDS.map(([id, title, lines], i) => ({ id, c: noteCard(p, { x: 220 + i * 387, y: 650, w: 350, title, lines, color: SC.dev, num: i + 1, o: 0 }) }));
+  const stp = stampBox(p, 800, 806, 'cannot generalize to the whole population', { size: 34 });
+  clockRun(t => {
+    tr.states({ prob: 'dim' }, 1);
+    tr.glow('nonprobability', rmp(t, .2, .8));
+    cards.forEach(({ id, c }, i) => {
+      const on = hld(t, TT[i], TT[i + 1] ?? t6);
+      tr.glow(id, Math.max(on, rmp(t, t6, t6 + .4)));
+      setO(c, rmp(t, TT[i], TT[i] + .4)); c.glow(on);
+    });
+    setO(nr, rmp(t, 1.95, 2.4));
+    setO(stp, rmp(t, t6 + .5, t6 + .8));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => rbox(g, 980, 90, 580, 720);
+  const cap = (g, s1, c = SC.cream) => lbl(g, s1, 1270, 770, { size: 25, weight: 700, fill: c });
+  const fam = (g, y) => {
+    rbox(g, 1010, y - 110, 250, 230, { stroke: SC.sample, sw: 3 }); die(g, 1135, y - 30, 70);
+    lbl(g, 'chance chooses', 1135, y + 70, { size: 22, weight: 800, fill: SC.sample });
+    rbox(g, 1280, y - 110, 250, 230, { stroke: SC.dev, sw: 3 }); personToken(g, { x: 1405, y: y - 30, h: 90, prop: 'clipboard', color: SC.dev });
+    lbl(g, 'a person chooses', 1405, y + 70, { size: 22, weight: 800, fill: SC.dev });
+  };
+  at('family', g => {
+    frame(g); fam(g, 330);
+    lbl(g, 'probability', 1135, 560, { size: 24, weight: 800, fill: SC.sample });
+    lbl(g, 'non-probability', 1405, 560, { size: 24, weight: 800, fill: SC.dev });
+    cap(g, 'which method sits on the right?');
+  });
+  at('sort', g => {
+    frame(g);
+    [[1135, 'chance', SC.sample, [3, 9, 14, 20, 27]], [1405, 'chosen', SC.dev, [0, 1, 2, 3, 4]]].forEach(([x, s1, c, picks]) => {
+      lbl(g, s1, x, 190, { size: 28, weight: 800, fill: c });
+      personField(g, { x, y: 400, w: 220, h: 300, n: 30, size: 30 }).pick(picks, 1);
+    });
+    cap(g, 'which family does each belong to?');
+  });
+  at('judge', g => {
+    frame(g);
+    personField(g, { x: 1330, y: 420, w: 380, h: 340, n: 36, size: 32 }).pick([0, 1, 2, 3, 4, 5, 6, 7], 1);
+    personToken(g, { x: 1060, y: 600, h: 100, prop: 'clipboard' });
+    put(bubble(g, 1130, 200, 'my judgement', { color: SC.sample }), { o: 1 });
+    cap(g, 'who decides who is in?');
+  });
+  at('match', g => {
+    frame(g);
+    const rows = [[220, 'quota'], [430, 'door'], [640, 'chain']];
+    rows.forEach(([y, kind]) => {
+      if (kind === 'door') { door(g, 1100, y + 20, { w: 70, h: 120, label: 'Clinic' }); [0, 1, 2, 3].forEach(j => personToken(g, { x: 1200 + j * 44, y: y + 40, h: 40, color: SC.sample })); }
+      else if (kind === 'chain') { const P2 = [[1100, y], [1220, y - 50], [1220, y + 50], [1340, y - 70], [1340, y + 10]], PA = [-1, 0, 0, 1, 1]; P2.forEach((pt, i) => { if (PA[i] >= 0) link(g, P2[PA[i]], pt, { color: SC.sample, w: 3, head: 12 }, 22).set(1); }); P2.forEach(([x, yy]) => personToken(g, { x, y: yy, h: 36, color: SC.sample })); }
+      else { [[1150, MILD, 'men 30'], [1330, SEV, 'women 30']].forEach(([x, c, s1]) => { rbox(g, x - 75, y - 40, 150, 80, { stroke: c, sw: 3, rx: 14 }); lbl(g, s1, x, y + 9, { size: 24, weight: 800, fill: c }); }); }
+      lbl(g, '?', 1500, y + 16, { size: 44, weight: 800, fill: SC.sample });
+    });
+    cap(g, 'name each method');
+  });
+  at('quota', g => {
+    frame(g);
+    clipboard(g, { x: 1270, y: 330, title: 'Quota', rows: [['Men', sFmt(QUOTA.men)], ['Women', sFmt(QUOTA.women)], ['Total', sFmt(QUOTA.total)]] });
+    statIcon(g, 'stethoscope', { x: 1270, y: 590, size: 90, color: SC.dim });
+    cap(g, 'the lecture: not used in medicine', SC.dim);
+  });
+  at('gen', g => {
+    frame(g);
+    const F = personField(g, { x: 1270, y: 380, w: 460, h: 380, n: 50, size: 32 });
+    F.pick([0, 1, 2, 3, 4, 5], 1).mark([20, 27, 33, 38, 44, 49], SC.dependent, 1);
+    lbl(g, 'researcher 1', 1150, 640, { size: 24, weight: 800, fill: SC.sample });
+    lbl(g, 'researcher 2', 1390, 640, { size: 24, weight: 800, fill: SC.dependent });
+    cap(g, 'two researchers, two samples');
+  });
+  at('hidden', g => {
+    frame(g);
+    personField(g, { x: 1270, y: 380, w: 460, h: 380, n: 50, size: 30 }).dim(.7);
+    mk('ellipse', { cx: 1370, cy: 420, rx: 110, ry: 95, fill: SC.dev, 'fill-opacity': .1, stroke: SC.dev, 'stroke-width': 3, 'stroke-dasharray': '10 8' }, g);
+    lbl(g, 'hidden group', 1370, 300, { size: 22, weight: 800, fill: SC.dev });
+    statIcon(g, 'list', { x: 1120, y: 640, size: 56, color: SC.dim });
+    put(redCross(g, 1150, 618, 12), { o: 1 });
+    lbl(g, 'no list', 1210, 650, { size: 22, weight: 800, fill: SC.dim, anchor: 'start' });
+    cap(g, 'how do we reach them?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('family');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-family', prompt: ['Which of these is a non-probability sampling method?'],
+    build: withPic('family', choice([['stratified sampling'], ['cluster sampling'], ['systematic sampling'], ['snowball sampling']], 3,
+      'Right. In snowball sampling people refer each other: a person, not chance, decides who is in.',
+      ['Stratified sampling draws at random inside each stratum: a probability method.',
+        'Cluster sampling picks whole groups at random: a probability method.',
+        'Systematic sampling takes every kth unit after a random start: a probability method.', null])) },
+  { id: 'p-sort', prompt: ['Which family does each method belong to?'],
+    build: withPic('sort', grid([
+      { parts: ['simple random'], ans: ['p'], why: 'Chance chooses.' },
+      { parts: ['quota'], ans: ['n'], why: 'Fixed in advance, then chosen.' },
+      { parts: ['convenience'], ans: ['n'], why: 'Whoever is easy to reach.' },
+      { parts: ['multistage'], ans: ['p'], why: 'Chance chooses, stage by stage.' },
+    ], [['p', 'probability', null, 'P'], ['n', 'non-probability', null, 'N']], { multi: false, text: true })) },
+  { id: 'p-judge', prompt: ['In judgement (purposive) sampling, who decides which units are in the sample?'],
+    build: withPic('judge', choice([['the researcher, by his or her own judgement'], ['a table of random numbers'], ['the first people who arrive'], ['the previous participant']], 0,
+      'Right. The researcher picks the units he or she thinks best: judgement sampling.',
+      [null, 'Random numbers belong to the probability methods, such as simple random sampling.',
+        'Taking whoever arrives first is convenience sampling.',
+        'One participant naming the next is snowball sampling.'])) },
+  { id: 'p-match', prompt: ['Name the method behind each sample.'],
+    build: withPic('match', grid([
+      { parts: ['the first 50 patients at the clinic door'], ans: ['c'], why: 'Easy to reach.' },
+      { parts: ['each patient names another with the disease'], ans: ['s'], why: 'Referral.' },
+      { parts: ['30 men and 30 women, fixed in advance'], ans: ['q'], why: 'Predetermined.' },
+    ], [['c', 'convenience', null, 'C'], ['s', 'snowball', null, 'S'], ['q', 'quota', null, 'Q']], { multi: false, text: true })) },
+  { id: 'p-quota', prompt: ['According to the lecture, which non-probability method is not used in the medical field?'],
+    build: withPic('quota', choice([['convenience sampling'], ['quota sampling'], ['snowball sampling'], ['judgement sampling']], 1,
+      'Right. The lecture says quota sampling, a predetermined sample, is not used in the medical field.',
+      ['The lecture does not say that of convenience sampling. Its claim is about quota sampling.', null,
+        'Snowball sampling suits hidden groups, such as people with a rare disease. The lecture’s claim is about quota sampling.',
+        'The lecture does not say that of judgement sampling. Its claim is about quota sampling.'])) },
+  { id: 'p-gen', prompt: ['Why can the results of a judgement sample not be generalized to the whole population?'],
+    build: withPic('gen', choice([['the sample is always too small'], ['judgement sampling uses random numbers'], ['the researcher’s own judgement decides who is in, so the sample may not represent the population'], ['only doctors may use it']], 2,
+      'Right. A person’s choice, not chance, decides who is in, so the sample may not mirror the population.',
+      ['Size is not the reason: even a large chosen sample can be biased.',
+        'It uses no random numbers at all: that is exactly the problem.', null,
+        'Anyone can use it. The problem is that a person chooses, not chance.'])) },
+  { id: 'p-hidden', prompt: ['Which method best reaches a hidden group with no list, such as people with a rare disease?'],
+    build: withPic('hidden', choice([['quota sampling'], ['snowball sampling'], ['convenience sampling'], ['simple random sampling']], 1,
+      'Right. Snowball sampling reaches them through each other: each person refers the next.',
+      ['Quota fixes numbers per group, but someone still has to find the members of a hidden group.', null,
+        'People with a rare disease are not easy to reach, so a convenience sample would miss them.',
+        'Simple random sampling needs a sampling frame, a list, and a hidden group has none.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

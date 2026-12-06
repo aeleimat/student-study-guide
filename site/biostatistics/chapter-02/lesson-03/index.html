@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 2, Lesson 3: Questionnaires — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 2 (Data and Data Collection), lesson 3: questionnaires. A clinic desk with forms, then the
+// chapter's data pipeline with Collection lit and the questionnaire among its tools; the four boxes of slide 11
+// (structured, semi-structured, unstructured; self- vs interviewer-administered); the six construction steps of
+// slides 12-13 on a step track (every variable becomes a column; the double-barrelled question; easy to sensitive; the
+// pilot); the five considerations of slide 14; the pipeline lit end to end; practice from slides 16-17.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-02/lesson-03.md.
+const CHAPTER = { number: 203, label: '2, lesson 3', title: 'Questionnaires', minutes: 7, language: 'en', lead: false, next: '../../chapter-03/lesson-01/' };
+
+/* ---------- small helpers (pure functions of t) ---------- */
+const qC = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+const qR = (t, a, b) => qC((t - a) / (b - a));
+const qHold = (t, a, b, f = .4) => qR(t, a, a + f) * (1 - qR(t, b - f, b));
+const qO = (e, o) => { const v = Math.round(qC(o) * 1000) / 1000; if (st(e).o !== v) put(e, { o: v }); return e; };
+const qD = (e, k) => { const v = Math.round(qC(k) * 1000) / 1000; if (st(e).d !== v) put(e, { d: v }); return e; };
+function qPose(e, x, y, o) {
+  const v = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }, c = st(e);
+  if (o != null) v.o = Math.round(qC(o) * 1000) / 1000;
+  if (Object.keys(v).some(k => c[k] !== v[k])) put(e, v);
+  return e;
+}
+const qT = (p, str, o = {}) => T(p, str, { anchor: 'middle', weight: 700, size: 26, ...o });
+// a text that fades in at t0
+const qSay = (p, str, x, y, t0, o = {}) => { const e = qT(p, str, { x, y, ...o, o: 0 }); show(e, t0, .4); return e; };
+// a bullet line (dot + text, left-aligned) that fades in at t0
+function qBullet(p, str, x, y, t0, { size = 28, color = SC.cream, fill = SC.ink } = {}) {
+  const g = G(p, { o: 0 });
+  mk('circle', { cx: x, cy: y - size * .33, r: size * .2, fill: color }, g);
+  T(g, str, { x: x + size * .7, y, size, fill, weight: 700 });
+  show(g, t0, .4);
+  return g;
+}
+// a content group that is shown between a and b (fully out before the next one comes in: no text cross-fades)
+const qWin = (t, a, b) => qR(t, a + .05, a + .5) * (b == null ? 1 : 1 - qR(t, b - .55, b - .15));
+// the moments a spoken list reaches each item, shared out by length
+const qSpread = (names, t0, t1) => { const L = names.map(n => n.length + 4), tot = L.reduce((a, b) => a + b, 0); let acc = 0; return L.map(l => { const t = t0 + (t1 - t0) * acc / tot; acc += l; return t; }); };
+
+const QC = { st: '#8fd6b0', semi: '#f3c95c', un: '#ff7aa8', admin: '#5fd3e8', pen: '#4a5a70', rule: '#b9b2a0', tick: '#2f8f5f', ink2: '#3b5bb5' };
+
+/* ---------- a questionnaire sheet (page-local formSheet) ---------- */
+// kind 'tick' (tick-box rows), 'semi' (two tick rows and a comment box with a speech bubble), 'open' (a question and
+// lines written in the person's own words). .fill(k) ticks the boxes in order; .write(k) writes the free text in order.
+function formSheet(p, { x = 0, y = 0, w = 190, h = 220, kind = 'tick', color = QC.st, o = 1 } = {}) {
+  const g = G(p, { x, y, o }), L = -w / 2 + 18, R = w / 2 - 16, ticks = [], writes = [], rows = [];
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 10, fill: SC.paper, stroke: color, 'stroke-width': 4 }, g);
+  path(g, `M${L} ${-h / 2 + 24}H${R - 36}`, { stroke: color, 'stroke-width': 8 });
+  let yy = -h / 2 + 60;
+  const tickRow = () => {
+    const r0 = yy; rows.push(r0);
+    mk('rect', { x: L, y: r0 - 11, width: 22, height: 22, rx: 4, fill: '#ffffff', stroke: QC.pen, 'stroke-width': 2.5 }, g);
+    path(g, `M${L + 34} ${r0}H${R}`, { stroke: QC.rule, 'stroke-width': 5 });
+    ticks.push(path(g, `M${L + 4} ${r0}L${L + 10} ${r0 + 7}L${L + 21} ${r0 - 10}`, { stroke: QC.tick, 'stroke-width': 4.5 }, { d: 1 }));
+    yy += 38;
+  };
+  const wave = (y0, x0, x1) => {
+    let d = `M${x0} ${y0}`;
+    for (let x2 = x0 + 5; x2 <= x1; x2 += 5) d += `L${x2} ${(y0 + 4 * Math.sin(x2 * .4) - 2.5 * Math.abs(Math.sin(x2 * .13))).toFixed(1)}`;
+    writes.push(path(g, d, { stroke: QC.ink2, 'stroke-width': 2.6 }, { d: 1 }));
+  };
+  if (kind === 'tick') { while (yy < h / 2 - 18) tickRow(); }
+  else if (kind === 'semi') {
+    tickRow(); if (h >= 180) tickRow();
+    const top = yy - 14, bot = h / 2 - 14;
+    if (bot - top > 24) mk('rect', { x: L, y: top, width: R - L, height: bot - top, rx: 6, fill: 'none', stroke: QC.pen, 'stroke-width': 2, 'stroke-dasharray': '6 5' }, g);
+    for (let y2 = top + 22; y2 < bot - 8; y2 += 24) wave(y2, L + 8, R - 10 - (y2 % 3) * 14);
+    statIcon(g, 'speech', { x: w / 2 - 8, y: -h / 2 + 6, size: 52, color });
+  } else {
+    path(g, `M${L} ${yy - 4}H${L + (R - L) * .7}`, { stroke: QC.pen, 'stroke-width': 6 });
+    yy += 34;
+    let i = 0;
+    while (yy < h / 2 - 12) { path(g, `M${L} ${yy + 8}H${R}`, { stroke: QC.rule, 'stroke-width': 2 }); wave(yy, L + 4, R - (i % 3) * 22 - 6); yy += 30; i++; }
+  }
+  const S0 = { fill: 1, write: 1 };
+  const redraw = () => {
+    ticks.forEach((e, i) => qD(e, qC(S0.fill * ticks.length - i)));
+    writes.forEach((e, i) => qD(e, qC(S0.write * writes.length - i)));
+  };
+  return Object.assign(g, {
+    rows, nTicks: ticks.length,
+    fill(k) { S0.fill = Math.round(qC(k) * 1000) / 1000; redraw(); return g; },
+    write(k) { S0.write = Math.round(qC(k) * 1000) / 1000; redraw(); return g; },
+  });
+}
+
+/* ---------- the clinic desk (intro backdrop) ---------- */
+function clinicDesk(p, behind) {
+  const g = G(p);
+  mk('rect', { x: -200, y: -200, width: 2000, height: 820, fill: SC.wall }, g);
+  behind(g);
+  mk('rect', { x: -200, y: 620, width: 2000, height: 600, fill: SC.floor }, g);
+  path(g, 'M-200 620H1800', { stroke: '#2c4568', 'stroke-width': 4 });
+  statIcon(g, 'clock', { x: 170, y: 170, size: 90, color: SC.metal });
+  // a wall poster: a clipboard sketch
+  mk('rect', { x: 640, y: 110, width: 180, height: 220, rx: 10, fill: '#1c3352', stroke: '#2c4568', 'stroke-width': 4 }, g);
+  statIcon(g, 'checklist', { x: 730, y: 220, size: 120, color: QC.st });
+  // the desk
+  mk('rect', { x: 120, y: 560, width: 780, height: 34, rx: 8, fill: SC.wood, stroke: '#5e452e', 'stroke-width': 3 }, g);
+  mk('rect', { x: 150, y: 594, width: 720, height: 210, rx: 6, fill: '#6e5238', stroke: '#5e452e', 'stroke-width': 3 }, g);
+  mk('rect', { x: 620, y: 630, width: 210, height: 70, rx: 6, fill: '#7d5e41', stroke: '#5e452e', 'stroke-width': 3 }, g);
+  path(g, 'M695 665H755', { stroke: '#4a3624', 'stroke-width': 8 });
+  return g;
+}
+// a stack of n sheets, its top at (x, y)
+function sheetStack(p, x, y, n = 5) {
+  const g = G(p, { x, y });
+  for (let i = 0; i < n; i++) { mk('rect', { x: -78 + (i % 2) * 6, y: -i * 9 - 14, width: 156, height: 18, rx: 3, fill: SC.paper, stroke: '#c9c2b0', 'stroke-width': 2 }, g); }
+  return g;
+}
+
+/* ---------- the six steps (shared by steps1, steps2 and q2) ---------- */
+const STEP_LABELS = ['Objectives', 'Topics and|variables', 'Question|types', 'Write the|questions', 'Order and|layout', 'Pilot test|and revise'];
+const STEP_TITLES = ['Define the objectives', 'Identify key topics and variables', 'Choose the type of questions', 'Write the questions', 'Determine the order and layout', 'Pilot test and revise'];
+const STEP_GAP = 250, stepX = i => 800 + (i - 2.5) * STEP_GAP;
+function stepStage(p, t0) {
+  const track = stepTrack(p, { x: 800, y: 140, labels: STEP_LABELS, gap: STEP_GAP, r: 28, size: 20 });
+  const box = G(p, { o: 0 }); show(box, t0, .4);
+  mk('rect', { x: 100, y: 290, width: 1400, height: 560, rx: 24, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 3 }, box);
+  const notch = G(p, { o: 0 });
+  path(notch, 'M-18 0L0 -22L18 0Z', { fill: SC.cardEdge });
+  return { track, notch };
+}
+// a step's heading inside the panel: "STEP n" over its title
+function stepHead(p, i) {
+  T(p, 'STEP ' + (i + 1), { x: 160, y: 345, size: 20, fill: SC.dim, weight: 800 });
+  T(p, STEP_TITLES[i], { x: 160, y: 395, size: 38, fill: SC.ink, weight: 800 });
+}
+
+/* ---------- the five considerations ---------- */
+const CONSID = [
+  { id: 'val', name: ['Validity'], color: SC.series[3], lines: [['measures what it', 'is meant to measure'], ['use validated', 'questions']] },
+  { id: 'rel', name: ['Reliability'], color: SC.series[0], lines: [['clear, standard', 'questions'], ['consistent giving', 'and coding']] },
+  { id: 'eth', name: ['Ethical', 'considerations'], color: SC.series[1], lines: [['confidentiality', 'and anonymity'], ['informed consent'], ['no harmful questions']] },
+  { id: 'cul', name: ['Cultural', 'appropriateness'], color: SC.series[2], lines: [['language that fits', 'the group'], ['cultural, social and', 'literacy differences']] },
+  { id: 'fea', name: ['Feasibility'], color: SC.series[4], lines: [['as short as possible'], ['easy and cheap', 'to give'], ['fits people’s time', 'and setting']] },
+];
+const consX = i => 180 + i * 310;
+// the column's picture (icons drawn in code), centred at (x, y)
+function consIcon(p, id, x, y, color) {
+  const g = G(p, { x, y });
+  if (id === 'val') statIcon(g, 'target', { size: 130, color });
+  else if (id === 'rel') { [-36, 0, 36].forEach(dx => mk('rect', { x: dx - 13, y: -40, width: 26, height: 80, rx: 4, fill: color }, g)); path(g, 'M-62 40H62', { stroke: SC.dim, 'stroke-width': 4 }); }
+  else if (id === 'eth') { statIcon(g, 'file', { x: -14, size: 120, color: SC.faint }); statIcon(g, 'shield', { x: 30, y: 22, size: 80, color }); }
+  else if (id === 'cul') { statIcon(g, 'family', { y: 14, size: 120, color }); statIcon(g, 'speech', { x: -52, y: -46, size: 46, color: SC.cream }); statIcon(g, 'speech', { x: 52, y: -50, size: 46, color }); }
+  else statIcon(g, 'clock', { size: 120, color });
+  return g;
+}
+
+/* ---------- practice pictures ---------- */
+function miniTable(p, x, y, cols, rows, { cw = 120, rh = 44, size = 22, bad = [] } = {}) {
+  const g = G(p, { x, y }), W = cols.length * cw, H = (rows.length + 1) * rh;
+  mk('rect', { x: -W / 2, y: 0, width: W, height: H, rx: 8, fill: SC.card, stroke: SC.rule, 'stroke-width': 2 }, g);
+  mk('rect', { x: -W / 2, y: 0, width: W, height: rh, rx: 8, fill: SC.header }, g);
+  cols.forEach((c, j) => qT(g, c, { x: -W / 2 + cw * (j + .5), y: rh * .68, size, fill: SC.ink, weight: 800 }));
+  rows.forEach((r, i) => r.forEach((v, j) => {
+    const isBad = bad.some(([a, b]) => a === i && b === j), cx = -W / 2 + cw * (j + .5), cy = rh * (i + 1.5);
+    if (isBad) mk('rect', { x: cx - cw / 2 + 8, y: cy - rh / 2 + 5, width: cw - 16, height: rh - 10, rx: 6, fill: 'none', stroke: SC.outlier, 'stroke-width': 3 }, g);
+    qT(g, v, { x: cx, y: cy + size * .36, size, fill: isBad ? SC.outlier : SC.ink, weight: 700 });
+  }));
+  for (let i = 1; i <= rows.length; i++) path(g, `M${-W / 2} ${rh * i}H${W / 2}`, { stroke: SC.rule, 'stroke-width': 2 });
+  return g;
+}
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A clinic desk, and the data pipeline', (m, D) => {
+  const p = panel(0), tDesk = m('desk'), tPipe = m('pipe'), tCol = m('collect'), tPlan = m('plan');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  // the desk scene
+  const desk = G(W, { o: 0 }); show(desk, .2, .6);
+  let patient;
+  clinicDesk(desk, g => { patient = personToken(g, { x: 270, y: 470, h: 190, color: SC.cream, o: 0 }); });
+  const clip = G(desk, { x: 440, y: 470, r: -6 });
+  mk('rect', { x: -122, y: -150, width: 244, height: 300, rx: 14, fill: SC.wood, stroke: '#5e452e', 'stroke-width': 3 }, clip);
+  const form = formSheet(clip, { y: 8, w: 200, h: 260, kind: 'tick', color: QC.st });
+  mk('rect', { x: -46, y: -166, width: 92, height: 30, rx: 8, fill: SC.metal, stroke: '#3c475a', 'stroke-width': 3 }, clip);
+  sheetStack(desk, 730, 556, 5);
+  statIcon(desk, 'pen', { x: 600, y: 530, size: 64, color: SC.series[1] });
+  const flyer = G(desk, { o: 0 });
+  mk('rect', { x: -78, y: -9, width: 156, height: 18, rx: 3, fill: SC.paper, stroke: '#c9c2b0', 'stroke-width': 2 }, flyer);
+  const dots = [0, 1, 2].map(i => mk('circle', { cx: 0, cy: 0, r: 11, fill: SC.data }, G(desk, { o: 0 })).parentNode);
+  const dataLab = qT(desk, 'data', { x: 860, y: 430, size: 28, fill: SC.data, o: 0 });
+  // the title (screen space)
+  const ttl = G(p, { o: 0 });
+  qT(ttl, 'BIOSTATISTICS · CHAPTER 2 · LESSON 3', { x: 1250, y: 300, size: 22, fill: SC.dim });
+  qT(ttl, 'Questionnaires', { x: 1250, y: 390, size: 66, weight: 800 });
+  qT(ttl, 'how we ask people for data', { x: 1250, y: 450, size: 28, fill: SC.dim, weight: 600 });
+  show(ttl, .3, .8); hide(ttl, tPipe - .3, .5);
+  hide(desk, tPipe, .6);
+  // the chapter's pipeline, Collection lit, its tools listed
+  const pipe = pipeline(W, { x: 800, y: 330 }).build(0);
+  const cx = 800 - 354;
+  const TOOLS = ['checklist', 'interview schedule', 'questionnaire'];
+  const chips = TOOLS.map((s, i) => labelChip(W, s, { x: cx, y: 450 + i * 54, size: 21, color: SC.series[1], o: 0 }));
+  const PLAN = [['Types', 'list'], ['Six steps', 'checklist'], ['Five checks', 'target']];
+  const cards = PLAN.map(([title, icon], i) => noteCard(W, { x: 250 + i * 300, y: 700, w: 260, title, icon, color: SC.series[1], o: 0 }));
+  const tPlanT = qSpread(['types', 'build one in six steps', 'five considerations'], tPlan + 1.2, tPlan + 4.6);
+  cam.to({ x: 820, y: 480, z: 1.08 }, tDesk, 5);
+  cam.to({ x: 800, y: 450, z: 1 }, tPipe - .2, 1.1);
+  cam.to({ x: 560, y: 480, z: 1.3 }, tCol + 3.3, 1.8);
+  clockRun(t => {
+    form.fill(qR(t, tDesk + .8, tDesk + 3));
+    qO(patient, qR(t, 7.0, 7.5));
+    // one form flies from the patient to the stack; data rises from it
+    const k = io(qR(t, 7.9, 8.9));
+    qPose(flyer, 300 + 430 * k, 520 - 150 * Math.sin(Math.PI * k) + (556 - 45 - 520) * k, qHold(t, 7.8, 99) * (1 - qR(t, tPipe, tPipe + .3)));
+    dots.forEach((d, i) => { const a = qR(t, 9.0 + .2 * i, 9.9 + .2 * i); qPose(d, 730 + (i - 1) * 40, 500 - 70 * out(a), qR(t, 9.0 + .2 * i, 9.2 + .2 * i)); });
+    qO(dataLab, qR(t, 9.6, 10));
+    pipe.build(qR(t, tPipe + .2, tPipe + 2.6));
+    pipe.states({ collection: 'lit' }, qR(t, tCol, tCol + .8), 'dim');
+    chips.forEach((c, i) => { qO(c, qR(t, tCol + .9 + .5 * i, tCol + 1.3 + .5 * i)); c.lit(i === 2 ? qR(t, tCol + 3.4, tCol + 3.9) : 0).dim(i === 2 ? 0 : qR(t, tCol + 3.4, tCol + 3.9)); });
+    cards.forEach((c, i) => { const a = qR(t, tPlanT[i], tPlanT[i] + .45); qPose(c, 250 + i * 300, 730 - 30 * out(a), a); });
+  }, D);
+}],
+
+/* ---------- types ---------- */
+['types', 'Structured, semi-structured, unstructured', (m, D) => {
+  const p = panel(0), tF = m('four'), tS = m('st'), tM = m('semi'), tU = m('un');
+  const tree = flowDiagram(p, { x: 800, y: 0, nodes: [
+    { id: 'root', label: 'Types of questionnaires', x: 0, y: 92, w: 420, h: 62, size: 28, color: SC.cream },
+    { id: 'st', label: 'Structured', x: -570, y: 205, w: 340, h: 74, color: QC.st },
+    { id: 'semi', label: 'Semi-structured', x: -190, y: 205, w: 340, h: 74, color: QC.semi },
+    { id: 'un', label: 'Unstructured', x: 190, y: 205, w: 340, h: 74, color: QC.un },
+    { id: 'adm', label: 'Self- or interviewer-|administered', x: 570, y: 205, w: 340, h: 74, size: 22, color: QC.admin },
+  ], edges: [['root', 'st'], ['root', 'semi'], ['root', 'un'], ['root', 'adm']] }).build(0);
+  const COLS = [
+    { id: 'st', x: 230, t0: tS, kind: 'tick', color: QC.st, chips: [['fixed questions + options', tS + .2], ['same for all', tS + 3.4], ['easy to give + analyze', tS + 10.2]], ex: ['e.g. multiple choice,', 'on paper or a screen'], tEx: tS + 6.1 },
+    { id: 'semi', x: 610, t0: tM, kind: 'semi', color: QC.semi, chips: [['fixed + open-ended', tM + .3], ['core the same for all', tM + 4.2], ['room to probe', tM + 8.4]], ex: ['e.g. fixed questions', 'with space for comments'], tEx: tM + 9.6 },
+    { id: 'un', x: 990, t0: tU, kind: 'open', color: QC.un, chips: [['open-ended only', tU + .3], ['own words', tU + 3.5], ['detailed', tU + 5.6], ['slower to analyze', tU + 7.6]], ex: ['“What are your main concerns', 'about your health?”'], tEx: tU + 10 },
+  ];
+  const cols = COLS.map(c => {
+    const g = G(p, { o: 0 });
+    const f = formSheet(g, { x: c.x, y: 390, w: 190, h: 220, kind: c.kind, color: c.color });
+    const ch = c.chips.map(([s, t0], i) => { const e = labelChip(g, s, { x: c.x, y: 552 + i * 50, size: 20, color: c.color, o: 0 }); show(e, t0, .4); return e; });
+    if (c.id === 'un') statIcon(g, 'clock', { x: c.x + ch[3].w / 2 + 30, y: 552 + 150, size: 40, color: c.color });
+    const ex = G(g, { o: 0 }); show(ex, c.tEx, .5);
+    c.ex.forEach((s, i) => qT(ex, s, { x: c.x, y: 790 + i * 30, size: 21, fill: SC.dim, weight: 600 }));
+    return { ...c, g, f };
+  });
+  clockRun(t => {
+    tree.build(qR(t, tF, tF + 2.2)).focus(['root', 'st', 'semi', 'un'], qR(t, tF + 2, tF + 2.6));
+    tree.glow('st', qHold(t, tS, tM)).glow('semi', qHold(t, tM, tU)).glow('un', qR(t, tU, tU + .4));
+    cols.forEach((c, i) => {
+      const next = cols[i + 1] ? cols[i + 1].t0 : 1e9;
+      qO(c.g, qR(t, c.t0, c.t0 + .5) * (1 - .35 * qR(t, next, next + .5)));
+    });
+    cols[0].f.fill(qR(t, tS + 1, tS + 3.5));
+    cols[1].f.fill(qR(t, tM + 1, tM + 2.5)).write(qR(t, tM + 4.5, tM + 9));
+    cols[2].f.write(qR(t, tU + 3.5, tU + 8));
+  }, D);
+}],
+
+/* ---------- admin ---------- */
+['admin', 'Who fills it in?', (m, D) => {
+  const p = panel(0), tW = m('who'), tSf = m('self'), tI = m('int'), tC = m('choice');
+  const head = G(p, { o: 0 }); show(head, tW, .4);
+  mk('rect', { x: 520, y: 62, width: 560, height: 70, rx: 16, fill: SC.card, stroke: QC.admin, 'stroke-width': 3.5 }, head);
+  qT(head, 'Who fills it in?', { x: 800, y: 108, size: 32, weight: 800 });
+  const pane = (x0, title, t0) => {
+    const g = G(p, { o: 0 }); if (t0 !== tSf) show(g, t0, .5);
+    const halo = mk('rect', { x: x0 - 8, y: 172, width: 686, height: 536, rx: 30, fill: QC.admin, 'fill-opacity': .1, stroke: QC.admin, 'stroke-width': 4 }, G(g, { o: 0 })).parentNode;
+    mk('rect', { x: x0, y: 180, width: 670, height: 520, rx: 24, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 3 }, g);
+    qT(g, title, { x: x0 + 335, y: 236, size: 32, fill: QC.admin, weight: 800 });
+    return { g, halo };
+  };
+  const L = pane(100, 'Self-administered', tSf), Rt = pane(830, 'Interviewer-administered', tI);
+  personToken(L.g, { x: 280, y: 450, h: 180, color: QC.admin, prop: 'tablet' });
+  const f = formSheet(L.g, { x: 560, y: 450, w: 170, h: 210, kind: 'tick', color: QC.admin });
+  qSay(L.g, 'the participant, alone', 435, 618, tSf + .8, { size: 26 });
+  const ic = G(L.g, { o: 0 }); show(ic, tSf + 3.4, .4);
+  statIcon(ic, 'computer', { x: 300, y: 664, size: 46, color: QC.admin });
+  qT(ic, 'online  or  on paper', { x: 450, y: 674, size: 22, fill: SC.dim, weight: 600 });
+  statIcon(ic, 'file', { x: 600, y: 664, size: 46, color: QC.admin });
+  personToken(Rt.g, { x: 1010, y: 460, h: 180, color: QC.admin, prop: 'clipboard' });
+  personToken(Rt.g, { x: 1320, y: 460, h: 180, color: SC.cream });
+  const b1 = statIcon(Rt.g, 'speech', { x: 1090, y: 330, size: 76, color: QC.admin, o: 0 });
+  const b2 = statIcon(Rt.g, 'speech', { x: 1240, y: 330, size: 76, color: SC.cream, o: 0 });
+  qSay(Rt.g, 'a trained interviewer asks', 1165, 618, tI + 1.4, { size: 26 });
+  qSay(Rt.g, 'face to face', 1165, 664, tI + 5.2, { size: 22, fill: SC.dim, weight: 600 });
+  qSay(p, 'the choice depends on', 800, 752, tC + .2, { size: 22, fill: SC.dim, weight: 600 });
+  const CH = ['study objectives', 'the population', 'literacy level'], tCh = qSpread(CH, tC + 1.6, tC + 4.6);
+  const chips = CH.map((s, i) => { const c = labelChip(p, s, { x: 470 + i * 330, y: 800, size: 22, color: QC.admin, o: 0 }); show(c, tCh[i], .4); return c; });
+  const tRead = tC + 5.3;
+  clockRun(t => {
+    f.fill(qR(t, tSf + 1.5, tSf + 4.5));
+    qO(b1, qHold(t, tI + 2.4, tI + 4.6)); qO(b2, qHold(t, tI + 4.4, tI + 6.8));
+    chips[2].lit(qR(t, tRead, tRead + .4));
+    qO(Rt.halo, qR(t, tRead + .2, tRead + .6));
+    qO(L.g, qR(t, tSf, tSf + .5) * (1 - .45 * qR(t, tRead + .2, tRead + .6)));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  qT(p, 'Which type?', { x: 320, y: 140, size: 34, weight: 800 });
+  formSheet(p, { x: 320, y: 420, w: 300, h: 360, kind: 'open', color: SC.cream });
+  qT(p, 'only open-ended questions', { x: 320, y: 660, size: 24, fill: SC.dim, weight: 600 });
+  qT(p, 'answers in their own words', { x: 320, y: 700, size: 24, fill: SC.dim, weight: 600 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-type', prompt: ['A questionnaire has only open-ended questions, answered in the participants’ own words. What type is it?'],
+  build: choice([['structured'], ['semi-structured'], ['unstructured'], ['self-administered']], 2,
+    'Right. Open-ended questions only, in the person’s own words: an unstructured questionnaire.',
+    ['A structured questionnaire has fixed questions and fixed response options. This one has no options at all.',
+      'A semi-structured questionnaire mixes fixed and open-ended questions. This one has open-ended questions only.', null,
+      'Self-administered says who fills it in, not what kind of questions it asks.']),
+}], done) }],
+
+/* ---------- steps1 ---------- */
+['steps1', 'Six steps: objectives, variables, question types', (m, D) => {
+  const p = panel(0), t6 = m('six'), T1 = m('s1'), T2 = m('s2'), T3 = m('s3'), TL = m('link');
+  const { track, notch } = stepStage(p, T1 - .4);
+  // step 1
+  const c1 = G(p, { o: 0 }); stepHead(c1, 0);
+  statIcon(c1, 'target', { x: 330, y: 600, size: 190, color: SC.series[0] });
+  const B1 = qSpread(['the purpose', 'the target population', 'the information needed'], T1 + 2.6, T1 + 7.2);
+  ['the purpose', 'the target population', 'the information needed'].forEach((s, i) => qBullet(c1, s, 540, 500 + i * 70, B1[i], { color: SC.series[0] }));
+  const pop = G(c1, { o: 0 }); show(pop, B1[1] + .2, .5);
+  mk('circle', { cx: 1260, cy: 600, r: 120, fill: 'none', stroke: SC.sample, 'stroke-width': 3, 'stroke-dasharray': '10 8' }, pop);
+  [[-55, -40], [0, -40], [55, -40], [-55, 40], [0, 40], [55, 40]].forEach(([dx, dy]) => personToken(pop, { x: 1260 + dx, y: 600 + dy, h: 62, color: SC.sample }));
+  qT(pop, 'target population', { x: 1260, y: 760, size: 22, fill: SC.sample });
+  // step 2
+  const c2 = G(p, { o: 0 }); stepHead(c2, 1);
+  statIcon(c2, 'list', { x: 300, y: 590, size: 170, color: SC.series[1] });
+  statIcon(c2, 'magnifier', { x: 380, y: 660, size: 100, color: SC.cream });
+  qBullet(c2, 'list the main areas', 540, 520, T2 + 3.6, { color: SC.series[1] });
+  qBullet(c2, 'define each variable clearly', 540, 600, T2 + 5.6, { color: SC.series[1] });
+  const VARS = ['age (years)', 'smoker? yes / no', 'meals per day', 'exercise'];
+  VARS.forEach((s, i) => { const c = labelChip(c2, s, { x: 1250, y: 480 + i * 64, size: 22, color: SC.series[1], o: 0 }); show(c, T2 + 3.8 + .45 * i, .4); });
+  // step 3: closed and open questions
+  const c3 = G(p, { o: 0 }); stepHead(c3, 2);
+  const cl = labelChip(c3, 'closed-ended', { x: 300, y: 470, size: 22, color: QC.st, o: 0 }); show(cl, T3 + 2.9, .4);
+  const box = (g, x, y, lab) => { mk('rect', { x, y: y - 22, width: 24, height: 24, rx: 4, fill: 'none', stroke: SC.ink, 'stroke-width': 2.5 }, g); T(g, lab, { x: x + 32, y, size: 22, fill: SC.ink, weight: 600 }); };
+  const rMC = G(c3, { o: 0 }); show(rMC, T3 + 4.2, .4);
+  T(rMC, 'Blood group?', { x: 160, y: 540, size: 24, weight: 700, fill: SC.ink });
+  [['A', 400], ['B', 480], ['AB', 560], ['O', 660]].forEach(([s, x]) => box(rMC, x, 540, s));
+  const rYN = G(c3, { o: 0 }); show(rYN, T3 + 5.9, .4);
+  T(rYN, 'Do you smoke?', { x: 160, y: 600, size: 24, weight: 700, fill: SC.ink });
+  [['Yes', 400], ['No', 520]].forEach(([s, x]) => box(rYN, x, 600, s));
+  const rLk = G(c3, { o: 0 }); show(rLk, T3 + 7.1, .4);
+  const LX = i => 210 + i * 105;
+  const lkDots = [0, 1, 2, 3, 4].map(i => mk('circle', { cx: LX(i), cy: 680, r: 17, fill: SC.card, stroke: SC.ink, 'stroke-width': 3 }, rLk));
+  T(rLk, 'strongly disagree', { x: LX(0), y: 730, size: 19, fill: SC.dim, weight: 600, anchor: 'middle' });
+  T(rLk, 'strongly agree', { x: LX(4), y: 730, size: 19, fill: SC.dim, weight: 600, anchor: 'middle' });
+  T(rLk, 'Likert scale', { x: 160, y: 645, size: 20, fill: QC.st, weight: 800 });
+  const ring = mk('circle', { cx: 0, cy: 0, r: 25, fill: 'none', stroke: SC.sample, 'stroke-width': 4 }, G(rLk, { o: 0 })).parentNode;
+  const op = labelChip(c3, 'open-ended', { x: 1130, y: 470, size: 22, color: QC.un, o: 0 }); show(op, T3 + 11.5, .4);
+  const oq = G(c3, { o: 0 }); show(oq, T3 + 11.7, .4);
+  T(oq, 'Tell us about your diet:', { x: 960, y: 540, size: 24, weight: 700, fill: SC.ink });
+  const of = formSheet(oq, { x: 1180, y: 650, w: 440, h: 140, kind: 'open', color: QC.un });
+  const mixC = labelChip(c3, 'or a mix, when appropriate', { x: 800, y: 800, size: 22, color: SC.sample, o: 0 }); show(mixC, T3 + 14.5, .4);
+  // link: every variable becomes a column
+  const cL = G(p, { o: 0 });
+  T(cL, 'Each variable becomes a column of data', { x: 160, y: 395, size: 36, fill: SC.ink, weight: 800 });
+  const COLX = j => 330 + j * 300;
+  const grid1 = G(cL, { o: 0 });
+  mk('rect', { x: 180, y: 535, width: 1200, height: 205, rx: 10, fill: SC.board, stroke: SC.rule, 'stroke-width': 2 }, grid1);
+  [585, 635, 685].forEach(y => path(grid1, `M180 ${y + 5}H1380`, { stroke: SC.rule, 'stroke-width': 2 }));
+  [1, 2, 3].forEach(j => path(grid1, `M${180 + j * 300} 535V740`, { stroke: SC.rule, 'stroke-width': 2 }));
+  const VALS = [['34', 'yes', '3', 'some'], ['51', 'no', '2', 'a lot'], ['27', 'no', '4', '?']];
+  const cells = VALS.map((r, i) => r.map((v, j) => qT(cL, v, { x: COLX(j), y: 625 + i * 50, size: 26, fill: SC.ink, o: 0 })));
+  const lChips = VARS.map((s, j) => labelChip(cL, s, { x: COLX(j), y: 470, size: 22, color: SC.series[1], o: 0 }));
+  const messy = G(cL, { o: 0 });
+  mk('rect', { x: 1092, y: 525, width: 276, height: 225, rx: 14, fill: 'none', stroke: SC.outlier, 'stroke-width': 4 }, messy);
+  qT(messy, 'vague variable → messy column', { x: 1080, y: 800, size: 24, fill: SC.outlier });
+  clockRun(t => {
+    track.build(qR(t, t6 + .2, t6 + 3));
+    [T1, T2, T3].forEach((a, i) => track.lit(i, qHold(t, a, i < 2 ? [T2, T3][i] : 1e9)));
+    [3, 4, 5].forEach(i => track.lit(i, 0));
+    track.done(qR(t, T2, T2 + .5) + qR(t, T3, T3 + .5));
+    const lit = t < T2 ? 0 : t < T3 ? 1 : 2, nk = t < T2 ? 0 : t < T3 ? io(qR(t, T2, T2 + .6)) : io(qR(t, T3, T3 + .6));
+    qPose(notch, lit === 0 ? stepX(0) : stepX(lit - 1) + STEP_GAP * nk, 290, qR(t, T1 - .4, T1));
+    qO(c1, qWin(t, T1 - .3, T2)); qO(c2, qWin(t, T2, T3)); qO(c3, qWin(t, T3, TL)); qO(cL, qWin(t, TL, null));
+    // Likert: a ring runs from "strongly disagree" to "strongly agree", then one answer is picked
+    const lk = io(qR(t, T3 + 8.6, T3 + 10.8));
+    qPose(ring, LX(0) + (LX(4) - LX(0)) * lk - (LX(4) - LX(3)) * io(qR(t, T3 + 10.9, T3 + 11.4)), 680, qR(t, T3 + 8.4, T3 + 8.7));
+    lkDots.forEach((d, i) => { const f = i === 3 ? qR(t, T3 + 11.4, T3 + 11.7) : 0; const c = f > .5 ? SC.sample : SC.card; if (d.getAttribute('fill') !== c) d.setAttribute('fill', c); });
+    of.write(qR(t, T3 + 12.3, T3 + 14.4));
+    // the variables drop into the table's header and the rows fill in
+    lChips.forEach((c, j) => { const a = qR(t, TL + .2 + .25 * j, TL + .6 + .25 * j), k = io(qR(t, TL + 1.4, TL + 2.4)); qPose(c, COLX(j), 470 + 90 * k, a); });
+    qO(grid1, qR(t, TL + 1.8, TL + 2.4));
+    cells.forEach((r, i) => r.forEach((e, j) => qO(e, qR(t, TL + 2.6 + .35 * i, TL + 2.9 + .35 * i))));
+    qO(messy, qR(t, TL + 4.3, TL + 4.8));
+    cells.forEach(r => { const e = r[3], c = t >= TL + 4.5 ? SC.outlier : SC.ink; if (e.getAttribute('fill') !== c) e.setAttribute('fill', c); });
+  }, D);
+}],
+
+/* ---------- steps2 ---------- */
+['steps2', 'Write, order, pilot', (m, D) => {
+  const p = panel(0), T4 = m('s4'), TB = m('barrel'), T5 = m('s5'), T6 = m('s6'), TG = m('go');
+  const { track, notch } = stepStage(p, 0);
+  // step 4: write the questions
+  const c4 = G(p, { o: 0 }); stepHead(c4, 3);
+  qBullet(c4, 'simple, clear language', 160, 490, T4 + 2.4, { size: 27, color: SC.series[3] });
+  qBullet(c4, 'no leading questions', 160, 560, T4 + 4.4, { size: 27, color: SC.series[3] });
+  qSay(c4, 'push toward an answer', 180, 596, T4 + 5.8, { size: 21, fill: SC.dim, weight: 600, anchor: 'start' });
+  qBullet(c4, 'no double-barrelled questions', 160, 660, T4 + 8.0, { size: 27, color: SC.series[3] });
+  qSay(c4, 'ask two things at once', 180, 696, T4 + 9.4, { size: 21, fill: SC.dim, weight: 600, anchor: 'start' });
+  qBullet(c4, 'short and focused', 160, 770, TB + 6.6, { size: 27, color: SC.series[3] });
+  const pen = G(c4, { x: 1160, y: 600, o: 0 });
+  statIcon(pen, 'pen', { size: 150, color: SC.series[3] });
+  qT(pen, 'plain words', { y: 110, size: 24, fill: SC.series[3] });
+  const q = G(c4, { o: 0 }); show(q, TB, .4);
+  mk('rect', { x: 880, y: 440, width: 560, height: 60, rx: 10, fill: SC.paper }, q);
+  qT(q, 'Do you smoke and drink alcohol?', { x: 1160, y: 479, size: 26, fill: SC.board, weight: 800 });
+  const qx = G(c4, { o: 0 });
+  mk('rect', { x: 872, y: 432, width: 576, height: 76, rx: 14, fill: 'none', stroke: SC.outlier, 'stroke-width': 5 }, qx);
+  path(qx, 'M1452 440L1478 466M1478 440L1452 466', { stroke: SC.outlier, 'stroke-width': 6 });
+  const who = personToken(c4, { x: 980, y: 610, h: 130, color: SC.cream, o: 0 });
+  const tile = (x, y, txt, col, t0) => { const c = labelChip(c4, txt, { x, y, size: 22, color: col, solid: true, o: 0 }); show(c, t0, .4); return c; };
+  tile(1210, 578, 'smokes: yes', SC.series[0], TB + 3.0);
+  tile(1210, 640, 'drinks: no', SC.series[1], TB + 3.9);
+  qSay(c4, 'one yes or no can’t fit', 1210, 700, TB + 4.6, { size: 21, fill: SC.outlier });
+  const fixd = G(c4, { o: 0 }); show(fixd, TB + 6.2, .5);
+  [['Do you smoke?', 745], ['Do you drink alcohol?', 800]].forEach(([s, y]) => {
+    mk('rect', { x: 960, y: y - 24, width: 400, height: 44, rx: 8, fill: SC.paper }, fixd);
+    qT(fixd, s, { x: 1160, y: y + 7, size: 22, fill: SC.board, weight: 800 });
+  });
+  const ticks2 = G(fixd); path(ticks2, 'M1376 744L1386 754L1404 732M1376 799L1386 809L1404 787', { stroke: SC.good, 'stroke-width': 5 });
+  // step 5: order and layout, easy to sensitive
+  const c5 = G(p, { o: 0 }); stepHead(c5, 4);
+  const RA = [200, 790], RB = [980, 480], rp = u => [RA[0] + (RB[0] - RA[0]) * u, RA[1] + (RB[1] - RA[1]) * u];
+  const ramp = G(c5, { o: 0 }); show(ramp, T5 + 2.8, .5);
+  path(ramp, `M${RA[0]} ${RA[1]}L${RB[0]} ${RB[1]}`, { stroke: SC.dim, 'stroke-width': 5 });
+  path(ramp, `M${RB[0]} ${RB[1]}l-24 2l12 20z`, { fill: SC.dim, stroke: SC.dim, 'stroke-width': 3 });
+  qT(ramp, 'general, easy', { x: 200, y: 830, size: 22, fill: SC.series[3], anchor: 'start' });
+  qT(ramp, 'sensitive', { x: 1000, y: 530, size: 22, fill: SC.outlier, anchor: 'start' });
+  const QS = ['How old are you?', 'Where do you live?', 'Do you smoke?', 'Monthly income?', 'Illegal drug use?'];
+  const tQ = [T5 + 3.4, T5 + 5.6, T5 + 6.3, T5 + 7.0, T5 + 7.7];
+  QS.forEach((s, i) => { const [x, y] = rp(.2 + i * .18); const c = labelChip(c5, s, { x: x - 110, y: y - 40, size: 20, color: mix(SC.series[3], SC.outlier, i / 4), o: 0 }); show(c, tQ[i], .4); });
+  qBullet(c5, 'group similar topics', 1150, 600, T5 + 8.4, { size: 25, color: SC.series[4] });
+  qBullet(c5, 'clear instructions', 1150, 670, T5 + 10.6, { size: 25, color: SC.series[4] });
+  qBullet(c5, 'consistent format', 1150, 740, T5 + 11.8, { size: 25, color: SC.series[4] });
+  // step 6: pilot test and revise
+  const c6 = G(p, { o: 0 }); stepHead(c6, 5);
+  const pf = formSheet(c6, { x: 300, y: 620, w: 220, h: 280, kind: 'tick', color: SC.sample });
+  const hi = mk('rect', { x: 196, y: pf.rows[1] + 620 - 18, width: 208, height: 36, rx: 6, fill: SC.sample, 'fill-opacity': .45 }, G(c6, { o: 0 })).parentNode;
+  const fixT = G(c6, { o: 0 });
+  path(fixT, `M420 ${pf.rows[1] + 616}L432 ${pf.rows[1] + 628}L452 ${pf.rows[1] + 602}`, { stroke: SC.good, 'stroke-width': 6 });
+  qT(fixT, 'revised', { x: 465, y: pf.rows[1] + 626, size: 22, fill: SC.good, anchor: 'start' });
+  const pil = [0, 1, 2, 3, 4].map(i => personToken(c6, { x: 600 + i * 80, y: 660, h: 90, color: SC.sample, o: 0 }));
+  const smallLab = qSay(c6, 'a small sample', 760, 750, T6 + 3.4, { size: 22, fill: SC.sample });
+  const qb = G(c6, { o: 0 });
+  statIcon(qb, 'speech', { x: 760, y: 548, size: 74, color: SC.cream });
+  qT(qb, '?', { x: 760, y: 548, size: 34, fill: SC.board, weight: 900 });
+  const clk = G(c6, { x: 1090, y: 500, o: 0 });
+  mk('circle', { r: 50, fill: SC.paper, stroke: SC.sample, 'stroke-width': 6 }, clk);
+  mk('rect', { x: -10, y: -66, width: 20, height: 12, rx: 3, fill: SC.metal }, clk);
+  const hand = G(clk); path(hand, 'M0 0V-36', { stroke: SC.board, 'stroke-width': 6 });
+  qT(clk, 'time it', { y: 92, size: 22, fill: SC.sample });
+  const popG = G(c6, { o: 0 });
+  personField(popG, { x: 1280, y: 700, n: 40, w: 320, h: 160, size: 26 });
+  qT(popG, 'the whole sample', { x: 1280, y: 818, size: 22, fill: SC.dim });
+  const goArrow = path(c6, 'M965 690Q1040 745 1115 712', { stroke: SC.sample, 'stroke-width': 5 }, { d: 0 });
+  clockRun(t => {
+    track.done(3 + qR(t, T5, T5 + .5) + qR(t, T6, T6 + .5) + qR(t, TG, TG + .5));
+    [0, 1, 2].forEach(i => track.lit(i, 0));
+    [[3, T4, T5], [4, T5, T6], [5, T6, TG]].forEach(([i, a, b]) => track.lit(i, qHold(t, a, b)));
+    const lit = t < T5 ? 3 : t < T6 ? 4 : 5, nk = lit === 3 ? 1 : io(qR(t, lit === 4 ? T5 : T6, (lit === 4 ? T5 : T6) + .6));
+    qPose(notch, stepX(lit - 1) + STEP_GAP * nk, 290, 1);
+    qO(c4, qWin(t, -1, T5)); qO(c5, qWin(t, T5, T6)); qO(c6, qWin(t, T6, null));
+    qPose(pen, 1160 + 14 * Math.sin(t * 2.4), 600 - 6 * Math.abs(Math.sin(t * 2.4)), qR(t, T4 + .3, T4 + .8) * (1 - qR(t, TB - .6, TB)));
+    qO(who, qR(t, TB + 2.6, TB + 3));
+    qO(qx, qR(t, TB + 5.0, TB + 5.3));
+    pil.forEach((e, i) => qO(e, qR(t, T6 + 3.0 + .15 * i, T6 + 3.3 + .15 * i)));
+    qO(qb, qHold(t, T6 + 5.0, T6 + 8.6));
+    qO(hi, qHold(t, T6 + 5.2, T6 + 9.2));
+    qO(fixT, qR(t, T6 + 8.8, T6 + 9.2));
+    qO(clk, qR(t, T6 + 6.6, T6 + 7));
+    const ang = Math.round(360 * qR(t, T6 + 7, T6 + 10.5) * 10) / 10; if (st(hand).r !== ang) put(hand, { r: ang });
+    qO(popG, qR(t, TG, TG + .5)); qD(goArrow, qR(t, TG + .2, TG + 1));
+    qO(smallLab, qR(t, T6 + 3.4, T6 + 3.8));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  qT(p, 'Which step comes last?', { x: 320, y: 130, size: 32, weight: 800 });
+  stepTrack(p, { x: 150, y: 475, vertical: true, gap: 96, r: 26, size: 22, labels: ['Objectives', 'Topics and variables', 'Question types', 'Write the questions', 'Order and layout', '?'] }).done(5);
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-last', prompt: ['You have written the questions and put them in order. Which step still comes last?'],
+  build: choice([['define the objectives'], ['pilot test and revise'], ['choose the type of questions'], ['write the questions']], 1,
+    'Right. Step six: try the questionnaire on a small sample, then revise it, before the real study.',
+    ['Defining the objectives is step one: it comes first, not last.', null,
+      'Choosing the type of questions is step three, before writing them.',
+      'Writing the questions is step four, and you have done it already.']),
+}], done) }],
+
+/* ---------- consid ---------- */
+['consid', 'Five considerations', (m, D) => {
+  const p = panel(0), tF = m('five'), TT = CONSID.map(c => m(c.id));
+  const LT = [[TT[0] + .3, TT[0] + 3.7], [TT[1] + .3, TT[1] + 3.7], [TT[2] + 1.6, TT[2] + 4.3, TT[2] + 6.3], [TT[3] + .5, TT[3] + 4.2], [TT[4] + .5, TT[4] + 3.6, TT[4] + 7]];
+  const cols = CONSID.map((c, i) => {
+    const x = consX(i), g = G(p, { o: 0 });
+    const halo = mk('rect', { x: x - 148, y: 122, width: 296, height: 656, rx: 26, fill: c.color, 'fill-opacity': .1, stroke: c.color, 'stroke-width': 4 }, G(g, { o: 0 })).parentNode;
+    mk('rect', { x: x - 140, y: 130, width: 280, height: 640, rx: 20, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 3 }, g);
+    c.name.forEach((s, j) => qT(g, s, { x, y: (c.name.length > 1 ? 192 : 208) + j * 30, size: c.name.length > 1 ? 24 : 28, fill: c.color, weight: 800 }));
+    const ic = consIcon(g, c.id, x, 340, c.color);
+    let y = 470;
+    const lines = c.lines.map((ls, j) => { const lg = G(g, { o: 0 }); show(lg, LT[i][j], .4); ls.forEach((s, k) => qT(lg, s, { x, y: y + k * 30, size: 21, fill: SC.ink, weight: 700 })); y += ls.length * 30 + 22; return lg; });
+    return { g, halo, ic, lines, x };
+  });
+  // validity: an arrow flies into the bullseye
+  const arr = G(p, { o: 0, r: 32 });
+  path(arr, 'M-120 0H-6', { stroke: SC.ink, 'stroke-width': 5 });
+  path(arr, 'M0 0L-18 -9L-18 9Z', { fill: SC.ink, stroke: SC.ink, 'stroke-width': 2 });
+  path(arr, 'M-120 0l-14 -10M-120 0l-14 10M-106 0l-14 -10M-106 0l-14 10', { stroke: SC.series[3], 'stroke-width': 4 });
+  // reliability: the same score three times
+  const stamp = G(p, { x: consX(1), y: 715, o: 0 });
+  mk('rect', { x: -118, y: -30, width: 236, height: 60, rx: 10, fill: 'none', stroke: SC.series[0], 'stroke-width': 3.5 }, stamp);
+  qT(stamp, 'same answer each time', { y: 8, size: 20, fill: SC.series[0] });
+  const bars = cols[1].ic.querySelectorAll('rect');
+  const tagT = [['protects people', 2], ['respects the group', 3], ['practical to run', 4]].map(([txt, i]) => { const g = G(p, { x: consX(i), y: 722, o: 0 }); qT(g, txt, { size: 21, fill: CONSID[i].color }); return [g, LT[i][LT[i].length - 1] + .3]; });
+  const fitT = G(p, { x: consX(0), y: 722, o: 0 });
+  qT(fitT, 'hits the target', { size: 21, fill: SC.series[3] });
+  clockRun(t => {
+    cols.forEach((c, i) => {
+      const a = qR(t, tF + .2 + .25 * i, tF + .6 + .25 * i), on = qR(t, TT[i], TT[i] + .4);
+      qO(c.g, a * (.45 + .55 * on));
+      const nx = TT[i + 1] ?? 1e9;
+      qO(c.halo, qHold(t, TT[i], nx));
+    });
+    const k = qR(t, TT[0] + 1.2, TT[0] + 1.9), [x0, y0] = [consX(0) - 150, 240], [x1, y1] = [consX(0), 340];
+    qPose(arr, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, qR(t, TT[0] + 1, TT[0] + 1.2));
+    qO(fitT, qR(t, TT[0] + 2, TT[0] + 2.4));
+    tagT.forEach(([g, t0]) => qO(g, qR(t, t0, t0 + .4)));
+    bars.forEach((b, j) => qO(b, qR(t, TT[1] + 5.8 + .5 * j, TT[1] + 6.1 + .5 * j)));
+    qO(stamp, qR(t, TT[1] + 7.4, TT[1] + 7.8));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'Summary', (m, D) => {
+  const p = panel(0), W1 = m('w1'), W2 = m('w2'), W3 = m('w3'), W4 = m('w4'), W5 = m('w5');
+  const pipe = pipeline(p, { x: 800, y: 190, s: .9 });
+  const PX = i => 800 + (-590 + i * 236) * .9;
+  const qc = labelChip(p, 'questionnaire', { x: PX(1), y: 320, size: 24, color: SC.series[1], o: 0 });
+  const prim = qSay(p, 'a tool for primary data', PX(1), 378, W1 + 1.4, { size: 22, fill: SC.dim, weight: 600 });
+  const card = (x, title, t0) => { const g = G(p, { o: 0 }); show(g, t0, .5); mk('rect', { x: x - 210, y: 440, width: 420, height: 330, rx: 22, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 3 }, g); qT(g, title, { x, y: 492, size: 26, weight: 800 }); return g; };
+  const g1 = card(330, 'Type, and who fills it in', W2);
+  [['tick', QC.st, 230], ['semi', QC.semi, 330], ['open', QC.un, 430]].forEach(([kind, color, x]) => formSheet(g1, { x, y: 590, w: 84, h: 104, kind, color }));
+  qT(g1, 'self', { x: 260, y: 745, size: 20, fill: QC.admin });
+  personToken(g1, { x: 260, y: 690, h: 54, color: QC.admin, prop: 'tablet' });
+  qT(g1, 'interviewer', { x: 400, y: 745, size: 20, fill: QC.admin });
+  personToken(g1, { x: 375, y: 690, h: 54, color: QC.admin, prop: 'clipboard' });
+  personToken(g1, { x: 430, y: 690, h: 54, color: SC.cream });
+  const g2 = card(800, 'Six steps, in order', W3);
+  const dots = [0, 1, 2, 3, 4, 5].map(i => mk('circle', { cx: 650 + i * 60, cy: 610, r: 20, fill: SC.card, stroke: i === 5 ? SC.sample : SC.ink, 'stroke-width': 3 }, g2));
+  const dnum = [0, 1, 2, 3, 4, 5].map(i => qT(g2, String(i + 1), { x: 650 + i * 60, y: 619, size: 22, fill: SC.ink }));
+  qT(g2, 'ends with a pilot test', { x: 800, y: 700, size: 22, fill: SC.sample });
+  const g3 = card(1270, 'Five checks', W4);
+  const CK = ['validity', 'reliability', 'ethics', 'culture', 'feasibility'];
+  const ck = CK.map((s, i) => labelChip(g3, s, { x: i < 3 ? 1135 + i * 135 : 1200 + (i - 3) * 150, y: i < 3 ? 590 : 670, size: 19, color: CONSID[i].color }));
+  const runner = mk('circle', { cx: 0, cy: 0, r: 13, fill: SC.data }, G(p, { o: 0 })).parentNode;
+  clockRun(t => {
+    const lightK = qR(t, W5, W5 + 3.4);
+    pipe.focus('collection', 1 - lightK).glow('collection', 1);
+    ['cleaning', 'analysis', 'information', 'decisions'].forEach((id, i) => pipe.glow(id, qR(t, W5 + .8 + .7 * i, W5 + 1.2 + .7 * i)));
+    pipe.tick('collection', qR(t, W5 + .4, W5 + .8));
+    pipe.glow('sources', qR(t, W5 + .4, W5 + .8));
+    qO(qc, qR(t, W1 + .2, W1 + .6)); qc.lit(qHold(t, W1 + .6, W1 + 3));
+    dots.forEach((d, i) => { const k = qR(t, W3 + .4 + .25 * i, W3 + .6 + .25 * i), c = k > .5 ? (i === 5 ? SC.sample : SC.good) : SC.card; if (d.getAttribute('fill') !== c) d.setAttribute('fill', c); const f = k > .5 ? SC.board : SC.ink; if (dnum[i].getAttribute('fill') !== f) dnum[i].setAttribute('fill', f); });
+    ck.forEach((c, i) => c.tick(qR(t, W4 + .6 + .45 * i, W4 + .9 + .45 * i)));
+    const r = qR(t, W5 + .5, W5 + 3.6);
+    qPose(runner, PX(1) + (PX(5) - PX(1)) * io(r), 270, qHold(t, W5 + .4, W5 + 3.9));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => mk('rect', { x: 980, y: 90, width: 580, height: 720, rx: 22, fill: '#0b1626', stroke: SC.faint, 'stroke-width': 3 }, g);
+  const cap = (g, s, c = SC.ink) => qT(g, s, { x: 1270, y: 770, size: 26, fill: c });
+  at('method', g => {
+    frame(g);
+    personField(g, { x: 1270, y: 330, n: 30, w: 460, h: 260, size: 34 });
+    statIcon(g, 'clipboard', { x: 1190, y: 590, size: 120, color: SC.series[1] });
+    statIcon(g, 'cup', { x: 1360, y: 590, size: 100, color: SC.series[0] });
+    cap(g, 'dietary habits of a community');
+  });
+  at('type', g => {
+    frame(g);
+    [['tick', QC.st, 'A', 1110], ['semi', QC.semi, 'B', 1270], ['open', QC.un, 'C', 1430]].forEach(([kind, color, lab, x]) => { qT(g, lab, { x, y: 270, size: 34, fill: color, weight: 800 }); formSheet(g, { x, y: 420, w: 140, h: 190, kind, color }); });
+    cap(g, 'name each form');
+  });
+  at('admin', g => {
+    frame(g);
+    personToken(g, { x: 1140, y: 440, h: 170, color: QC.admin, prop: 'clipboard' });
+    personToken(g, { x: 1400, y: 440, h: 170, color: SC.cream });
+    statIcon(g, 'speech', { x: 1210, y: 280, size: 80, color: QC.admin });
+    qT(g, 'interviewer-administered', { x: 1270, y: 650, size: 26, fill: QC.admin });
+    cap(g, 'who completes it?');
+  });
+  at('barrel', g => {
+    frame(g);
+    personToken(g, { x: 1270, y: 330, h: 170, color: SC.cream });
+    labelChip(g, 'answer 1', { x: 1170, y: 520, size: 22, color: SC.series[0], solid: true });
+    labelChip(g, 'answer 2', { x: 1370, y: 520, size: 22, color: SC.series[1], solid: true });
+    qT(g, 'one question,', { x: 1270, y: 620, size: 26, fill: SC.dim });
+    qT(g, 'two things asked?', { x: 1270, y: 656, size: 26, fill: SC.dim });
+    cap(g, 'which one is double-barrelled?');
+  });
+  at('order', g => {
+    frame(g);
+    path(g, 'M1040 680L1500 260', { stroke: SC.dim, 'stroke-width': 5 });
+    qT(g, 'general', { x: 1040, y: 720, size: 24, fill: SC.series[3], anchor: 'start' });
+    qT(g, 'sensitive', { x: 1500, y: 240, size: 24, fill: SC.outlier, anchor: 'end' });
+    [[.15, 'first?'], [.55, ''], [.85, '']].forEach(([u, s]) => { const x = 1040 + 460 * u, y = 680 - 420 * u; mk('circle', { cx: x, cy: y, r: 14, fill: u < .2 ? SC.sample : SC.faint }, g); if (s) qT(g, s, { x: x - 24, y: y - 10, size: 24, fill: SC.sample, anchor: 'end' }); });
+    cap(g, 'which question comes first?');
+  });
+  at('consid', g => {
+    frame(g);
+    [['val', 1110], ['rel', 1270], ['eth', 1430]].forEach(([id, x]) => consIcon(g, id, x, 400, CONSID.find(c => c.id === id).color));
+    cap(g, 'which consideration?');
+  });
+  at('clean', g => {
+    frame(g);
+    miniTable(g, 1270, 180, ['ID', 'sex', 'age'], [['1', 'M', '34'], ['2', 'male', '51'], ['3', 'F', ''], ['4', 'F', '230']], { cw: 150, bad: [[1, 1], [2, 2], [3, 2]] });
+    cap(g, 'missing and inconsistent: fix them');
+  });
+  at('code', g => {
+    frame(g);
+    [['Yes', '1', 330], ['No', '0', 500]].forEach(([a, b, y]) => {
+      labelChip(g, a, { x: 1130, y, size: 30, color: SC.cream });
+      path(g, `M1200 ${y}H1320`, { stroke: SC.dim, 'stroke-width': 5 });
+      path(g, `M1336 ${y}l-20 -11v22z`, { fill: SC.dim, stroke: SC.dim, 'stroke-width': 2 });
+      qT(g, b, { x: 1410, y: y + 18, size: 54, fill: SC.sample, weight: 800 });
+    });
+    cap(g, 'words turned into numbers');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('method');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-method', prompt: ['Which is the best method to collect data on people’s dietary habits in a community?'],
+    build: withPic('method', choice([['direct measurement'], ['laboratory test'], ['questionnaire'], ['review of medical records']], 2,
+      'Right. Habits are what people do and remember: you ask them, with a questionnaire.',
+      ['Weighing or measuring people does not tell you what they usually eat.',
+        'A laboratory test examines a sample, not a person’s eating habits.', null,
+        'Medical records rarely hold what people eat day to day.'])) },
+  { id: 'p-type', prompt: ['Name each form.'],
+    build: withPic('type', grid([
+      { parts: ['A: ticks only'], ans: ['s'], why: 'Fixed options.' },
+      { parts: ['B: ticks + comment'], ans: ['m'], why: 'Fixed and open.' },
+      { parts: ['C: open question'], ans: ['u'], why: 'Own words.' },
+    ], [['s', 'structured', null, 'S'], ['m', 'semi', null, 'M'], ['u', 'unstructured', null, 'U']], { multi: false, text: true })) },
+  { id: 'p-admin', prompt: ['In an interviewer-administered questionnaire, who completes it?'],
+    build: withPic('admin', choice([['the participant, alone'], ['a trained interviewer, through an interview'], ['the statistician, afterwards'], ['the ethics committee']], 1,
+      'Right. A trained interviewer asks the questions and fills in the form, face to face.',
+      ['That is a self-administered questionnaire.', null,
+        'The statistician analyses the answers later; that is not who fills the form in.',
+        'The ethics committee approves the study; it does not fill in the form.'])) },
+  { id: 'p-barrel', prompt: ['Which question is double-barrelled?'],
+    build: withPic('barrel', choice([['How old are you?'], ['Do you smoke?'], ['How many cigarettes do you smoke a day?'], ['Do you smoke and drink alcohol?']], 3,
+      'Right. It asks two things at once: someone who smokes but does not drink cannot answer it.',
+      ['This asks one thing only: age.', 'This asks one thing only: smoking.', 'This asks one thing only: how much a person smokes.', null])) },
+  { id: 'p-order', prompt: ['Which question should come first in a questionnaire?'],
+    build: withPic('order', choice([['Have you ever used illegal drugs?'], ['How old are you?'], ['How much do you earn each month?'], ['Have you had a sexually transmitted infection?']], 1,
+      'Right. Start with general, easy questions; sensitive ones come later.',
+      ['That is a sensitive question: it belongs later, once the person is at ease.', null,
+        'Income is sensitive for many people: put it later.',
+        'That is a sensitive question: it belongs later.'])) },
+  { id: 'p-consid', prompt: ['Which consideration is it?'],
+    build: withPic('consid', grid([
+      { parts: ['Measures what it is meant to'], ans: ['v'], why: 'Right target.' },
+      { parts: ['Same coding every time'], ans: ['r'], why: 'Consistent.' },
+      { parts: ['Informed consent'], ans: ['e'], why: 'Protects people.' },
+    ], [['v', 'validity', null, 'V'], ['r', 'reliability', null, 'R'], ['e', 'ethics', null, 'E']], { multi: false, text: true })) },
+  { id: 'p-clean', prompt: ['A researcher reviews a dataset, corrects errors and inconsistent entries, and handles missing values. This is called:'],
+    build: withPic('clean', choice([['data collection'], ['data coding'], ['data cleaning'], ['data analysis']], 2,
+      'Right. Checking, correcting and handling errors and gaps is data cleaning.',
+      ['Collection gathers the data; here the data are already in.',
+        'Coding gives answers number codes; it does not fix errors.', null,
+        'Analysis comes after cleaning, on data that have been checked.'])) },
+  { id: 'p-code', prompt: ['Assigning numbers to categorical answers (for example 1 = Yes, 0 = No) is an example of:'],
+    build: withPic('code', choice([['data collection'], ['data coding'], ['data cleaning'], ['data tabulation']], 1,
+      'Right. Giving each answer a number code is data coding.',
+      ['Collection gathers the answers; coding turns them into numbers.', null,
+        'Cleaning fixes errors and gaps; it does not assign codes.',
+        'Tabulation counts coded answers into tables, after coding.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+boot();
+</script>
+</body>
+</html>

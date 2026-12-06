@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 6, Lesson 2: Standard Deviation and Coefficient of Variation — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 6 (Measures of dispersion), lesson 2: a ward's wall chart of ten stays; the variance is in
+// hours squared, so take a square root; the SD (units, typical distance, outliers, symbols); slide 10's worked SD on a
+// table, a dot plot with deviation arms, the squares as real squares that merge into one block of 5,550, cut in nine
+// (n − 1) to give the variance square, whose side is the SD; check 1; the coefficient of variation (ages a and b, 7 % and
+// 24 %, "17 points"); its two jobs and the different-units example (age 7 % against income 16.25 %); the lecture's 20 %
+// guide on a gauge; check 2; the wrap on the chapter's two-groups thread; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-06/lesson-02.md.
+const CHAPTER = { number: 602, label: '6, lesson 2', title: 'Standard Deviation and Coefficient of Variation', minutes: 7, language: 'en', lead: false, next: '../../chapter-07/lesson-01/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+// pose x, y, o (and s), rounded, written only when they change
+function pose(e, x, y, o, sc) {
+  const s = st(e), X = r1(x), Y = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (sc == null) { if (s.x !== X || s.y !== Y || s.o !== O) put(e, { x: X, y: Y, o: O }); return e; }
+  const Sc = Math.round(sc * 1000) / 1000;
+  if (s.x !== X || s.y !== Y || s.o !== O || s.s !== Sc) put(e, { x: X, y: Y, o: O, s: Sc });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+function setTxt(e, s) { s = String(s); if (e._tx !== s) { e.textContent = s; e._tx = s; } return e; }
+function setD(e, d) { if (e._d !== d) { e.setAttribute('d', d); e._d = d; } return e; }
+// a text, centred and bold by default, hidden until t0
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+// a bracket over [xa, xb] at y, tips pointing down (dir 1) or up (dir −1)
+const bracketD = (xa, xb, y, dir = 1, tip = 14) => `M${r1(xa)} ${r1(y + dir * tip)}V${r1(y)}H${r1(xb)}V${r1(y + dir * tip)}`;
+// a double-headed arrow from x1 to x2 at y
+function dblArrow(p, { color = SC.dev, w = 4 } = {}) {
+  const g = G(p), ln = path(g, 'M0 0', { stroke: color, 'stroke-width': w }), hd = path(g, 'M0 0', { fill: color });
+  return Object.assign(g, { set(x1, x2, y) { const a = Math.min(x1, x2), b = Math.max(x1, x2), h = 12; setD(ln, `M${r1(a + h)} ${r1(y)}H${r1(b - h)}`); setD(hd, `M${r1(a)} ${r1(y)}l${h} ${-h * .6}v${h * 1.2}ZM${r1(b)} ${r1(y)}l${-h} ${-h * .6}v${h * 1.2}Z`); return g; } });
+}
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const STAYS = [61, 70, 112, 74, 104, 97, 85, 132, 125, 70];     // slide 10: length of stay (hours), ten older women
+const N = STAYS.length, SUMX = sSum(STAYS), MEAN = sMean(STAYS);
+const DEVS = STAYS.map(v => v - MEAN), SQS = DEVS.map(d => d * d), SS = sSum(SQS);
+const VAR = sVar(STAYS), SD = sSD(STAYS);
+const OUT_I = 7, OUT_V = 250;                                   // the outlier: the 132-hour stay becomes 250 hours
+const STAYS_OUT = STAYS.map((v, i) => (i === OUT_I ? OUT_V : v));
+const GA = { name: 'a', mean: 19.35, sd: 1.35 }, GB = { name: 'b', mean: 21, sd: 5 };   // slide 12: ages (years)
+const INC = { mean: 400, sd: 65 };                                // slide 13: weekly income (US dollars)
+const CVA = sCVof(GA.sd, GA.mean), CVB = sCVof(GB.sd, GB.mean), CVI = sCVof(INC.sd, INC.mean);
+const CVA0 = sRound(CVA, 0), CVB0 = sRound(CVB, 0);              // the slide's 7 % and 24 %
+const GAP = CVB0 - CVA0, MORE = CVI - CVA0;                       // 17 points; 16.25 − 7 = 9.25 points
+const LINE = 20;                                                  // the lecture's guide: CV above 20 % = heterogeneous
+// the chapter's thread (lesson 6.1, slide 3): two groups' incomes, one mean, different spreads
+const TA = [5000, 6500, 8000, 55000, 85000], TB = [20000, 28000, 35000, 36000, 40000];
+// quick checks and practice
+const Q1V = 64, Q2 = { A: { mean: 10, sd: 3 }, B: { mean: 60, sd: 6 } };
+const AGES5 = [30, 34, 32, 36, 28], ROOT81 = 81, SMALL = [1, 2, 3, 4, 5], BIG = 150, PCV = { mean: 50, sd: 6 };
+const HET = [[40, 6], [50, 15], [200, 50], [100, 10]];
+const f1 = v => sFmt(v, 1), f0 = v => sFmt(v, 0);
+
+/* ---------- page-local pieces ---------- */
+// The chapter-6 thread: groups A and B on one income axis, A spread wide, B bunched, the same mean (lesson 6.1's two
+// tables). Returns {A, B} dotPlots inside g (s scales the whole), plus .cv(k): a CV badge beside each strip.
+// Same geometry as lesson 6.1's twoGroups (centre here = its x 860, mid-way between yA 300 and yB 620), with its bin
+// 2,000 on group B so 35,000 and 36,000 stack.
+function twoGroups(p, { x = 800, y = 450, s = 1, o = 1 }) {
+  const g = G(p, { x, y, s, o });
+  const W = 1200, mk1 = (vals, yy, name, color, bin) => {
+    T(g, 'Group ' + name, { x: -W / 2 - 34, y: yy + 2, size: 28, fill: color, anchor: 'end', weight: 800 });
+    return dotPlot(g, { x: 0, y: yy, values: vals, min: 0, max: 90000, step: 20000, w: W, r: 10, color, dp: 0, bin });
+  };
+  const A = mk1(TA, -160, 'A', SC.series[1]), B = mk1(TB, 160, 'B', SC.series[2], 2000);
+  T(g, 'annual income ($)', { x: W / 2, y: -310, size: 20, fill: SC.dim, anchor: 'end', weight: 700 });
+  const bA = cvBadge(g, { x: 700, y: -180, sd: sSD(TA), mean: sMean(TA), full: false, dp: 0, o: 0 });
+  const bB = cvBadge(g, { x: 700, y: 140, sd: sSD(TB), mean: sMean(TB), full: false, dp: 0, o: 0 });
+  return Object.assign(g, { A, B, cv(k) { fade(bA, k); fade(bB, k); return g; } });
+}
+
+// One group's ages as a band: mean mark and mean ± SD band on a shared axis px(v); label on the left.
+// .pose({k (band grows from the mean), glow}) every frame
+function spreadStrip(p, { px, Y, mean, sd, label, color, unit = 'y' }) {
+  const g = G(p, { o: 0 });
+  T(g, label, { x: px.lo - 40, y: Y + 9, size: 28, fill: color, anchor: 'end', weight: 800 });
+  const halo = mk('rect', { x: px.lo - 20, y: Y - 62, width: px.hi - px.lo + 40, height: 140, rx: 20, fill: color, 'fill-opacity': .1, stroke: color, 'stroke-width': 2 }, g); put(halo, { o: 0 });
+  const band = mk('rect', { x: px(mean), y: Y - 18, width: 0, height: 36, rx: 8, fill: SC.sd, 'fill-opacity': .35, stroke: SC.sd, 'stroke-width': 2.5 }, g);
+  const br = path(g, 'M0 0', { stroke: SC.sd, 'stroke-width': 3 });
+  const sdT = T(g, `SD ${sFmt(sd)}`, { x: px(mean), y: Y + 64, size: 22, fill: SC.sd, anchor: 'middle', weight: 800 });
+  path(g, `M${r1(px(mean))} ${Y - 26}V${Y + 26}`, { stroke: SC.mean, 'stroke-width': 5 });
+  T(g, `mean ${sFmt(mean)} ${unit}`, { x: px(mean), y: Y - 34, size: 22, fill: SC.mean, anchor: 'middle', weight: 800 });
+  return Object.assign(g, {
+    pose({ k = 1, glow = 0 }) {
+      const a = px(mean - sd * k), b = px(mean + sd * k);
+      const w = r1(b - a); if (band._w !== w) { band.setAttribute('x', r1(a)); band.setAttribute('width', w); band._w = w; }
+      setD(br, bracketD(a, b, Y + 30, -1, 10)); fade(br, k > .02 ? 1 : 0); fade(sdT, ramp(k, .6, 1));
+      fade(halo, glow);
+      return g;
+    },
+  });
+}
+const axisPx = (lo, hi, x0, x1) => Object.assign(v => x0 + (v - lo) * (x1 - x0) / (hi - lo), { lo: x0, hi: x1 });
+// a plain axis with ticks at the given values
+function axisLine(p, px, y, ticks, unit = '') {
+  const g = G(p);
+  path(g, `M${px.lo - 14} ${y}H${px.hi + 14}`, { stroke: COL.chalk, 'stroke-width': 3 });
+  ticks.forEach(v => { path(g, `M${r1(px(v))} ${y}v10`, { stroke: COL.chalk, 'stroke-width': 2.5 }); T(g, sFmt(v), { x: px(v), y: y + 34, size: 20, fill: SC.dim, anchor: 'middle', weight: 600 }); });
+  if (unit) T(g, unit, { x: px.hi + 30, y: y + 7, size: 20, fill: SC.dim, anchor: 'start', weight: 700 });
+  return g;
+}
+
+// The CV gauge, 0 to max %, with the 20 % line and named markers. .pose({line, zones, marks: [k …], pulse}) every frame
+function cvGauge(p, { x = 800, y = 450, w = 1200, max = 40, marks = [] }) {
+  const g = G(p, { x, y }), px = v => -w / 2 + v * w / max, H = 46;
+  const zl = mk('rect', { x: -w / 2, y: -H / 2, width: px(LINE) + w / 2, height: H, rx: 10, fill: SC.good, 'fill-opacity': .22 }, g);
+  const zr = mk('rect', { x: px(LINE), y: -H / 2, width: w / 2 - px(LINE), height: H, rx: 10, fill: SC.range, 'fill-opacity': .22 }, g);
+  mk('rect', { x: -w / 2, y: -H / 2, width: w, height: H, rx: 10, fill: 'none', stroke: SC.cardEdge, 'stroke-width': 3 }, g);
+  for (let v = 0; v <= max; v += 5) { path(g, `M${px(v)} ${H / 2}v12`, { stroke: COL.chalk, 'stroke-width': 2.5 }); T(g, v + ' %', { x: px(v), y: H / 2 + 40, size: 20, fill: SC.dim, anchor: 'middle', weight: 600 }); }
+  const zT = G(g, { o: 0 });
+  T(zT, 'homogeneous', { x: px(LINE / 2), y: H / 2 + 84, size: 24, fill: SC.good, anchor: 'middle', weight: 800 });
+  T(zT, 'heterogeneous', { x: px((LINE + max) / 2), y: H / 2 + 84, size: 24, fill: SC.range, anchor: 'middle', weight: 800 });
+  const ln = path(g, 'M0 0', { stroke: SC.sample, 'stroke-width': 6 });
+  const M1 = marks.map(([v, label, color], i) => {
+    const mg = G(g, { o: 0 }), up = true;
+    path(mg, up ? 'M0 -26L-14 -50H14Z' : 'M0 26L-14 50H14Z', { fill: color });
+    path(mg, up ? 'M0 -26V24' : 'M0 26V-24', { stroke: color, 'stroke-width': 4 });
+    T(mg, label, { y: up ? -62 : 80, size: 22, fill: color, anchor: 'middle', weight: 800 });
+    return { mg, v };
+  });
+  return Object.assign(g, {
+    px: v => x + px(v),
+    pose({ line = 1, zones = 1, marks: mk2 = [], lift = [] }) {
+      setD(ln, `M${px(LINE)} ${r1(H / 2 + 22)}V${r1(H / 2 + 22 - (H + 70) * line)}`);
+      fade(zl, zones); fade(zr, zones); fade(zT, zones);
+      M1.forEach(({ mg, v }, i) => { const k = mk2[i] || 0; pose(mg, px(v), -(1 - out(k)) * 40 - (lift[i] || 0) * 10, k); });
+      return g;
+    },
+  });
+}
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A ward chart of stays', (m, D) => {
+  const p = panel(0), tW = m('ward'), tR = m('recap'), tF = m('fix');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  ward(W, { x: 800, y: 450, beds: 4, windows: 2 });
+  // the wall chart: ten stays as bars
+  box(W, 470, 50, 660, 390, { fill: SC.paper, stroke: SC.wood, sw: 8, rx: 14 });
+  const bc = barChart(W, { x: 810, y: 250, cats: STAYS.map((_, i) => String(i + 1)), values: STAYS, w: 520, h: 250, max: 140, color: SC.series[1], ylab: 'hours' });
+  T(W, 'Length of stay', { x: 800, y: 90, size: 26, fill: SC.board, anchor: 'middle', weight: 800 });
+  cam.to({ x: 800, y: 245, z: 1.65 }, tW + .3, 2);
+  hide(cam.el, 21.3, .7);
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tW - .3, .5);
+  box(ttl, 230, 520, 1140, 170, { fill: SC.board, stroke: SC.cardEdge });
+  T(ttl, 'BIOSTATISTICS · CHAPTER 6 · LESSON 2', { x: 800, y: 570, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Standard Deviation and', { x: 800, y: 620, size: 44, anchor: 'middle', weight: 800 });
+  T(ttl, 'Coefficient of Variation', { x: 800, y: 668, size: 44, anchor: 'middle', weight: 800 });
+  // the variance's unit, then the root
+  const v1 = G(p, { o: 0 }); show(v1, tR + .6, .4); hide(v1, tF + .1, .4);
+  box(v1, 470, 790, 660, 80, { fill: SC.board, stroke: SC.sd });
+  T(v1, 'variance:', { x: 700, y: 842, size: 32, anchor: 'end', weight: 800 });
+  const hsq = T(v1, 'hours²', { x: 720, y: 842, size: 32, fill: SC.sd, anchor: 'start', weight: 800 });
+  void hsq;
+  const qm = T(p, '?', { x: 900, y: 848, size: 56, fill: SC.sample, anchor: 'middle', weight: 800, o: 0 });
+  const v2 = G(p, { o: 0 }); show(v2, tF + .6, .4);
+  box(v2, 470, 790, 660, 80, { fill: SC.board, stroke: SC.sd });
+  M(v2, ['SD = ', R('variance')], { x: 640, y: 846, size: 40, fill: SC.sd });
+  T(v2, '→ hours', { x: 860, y: 842, size: 32, fill: SC.good, anchor: 'start', weight: 800 });
+  // the chapter's thread, dimmed, and the four measures of spread
+  // the chapter's thread exactly where lesson 6.1 leaves it (its wrap: 6.1's twoGroups in a G at 320, 24, scale 0.6)
+  const th = twoGroups(p, { x: 320 + .6 * 860, y: 24 + .6 * 460, s: .6, o: 0 });
+  const CH = [['range', 'last lesson'], ['variance', 'last lesson'], ['standard deviation', 'today'], ['coefficient of variation', 'today']];
+  const chips = CH.map(([s], i) => labelChip(p, s, { x: 0, y: 610, color: i < 2 ? SC.range : SC.sd, size: 26, o: 0 }));
+  const CHX = []; { const tot = chips.reduce((a, c) => a + c.w, 0) + 40 * (chips.length - 1); let xx = 800 - tot / 2; chips.forEach(c => { CHX.push(xx + c.w / 2); xx += c.w + 40; }); }
+  const msT = T(p, 'measures of spread', { x: 800, y: 556, size: 24, fill: SC.dim, anchor: 'middle', weight: 700, o: 0 }); show(msT, 21.8, .4);
+  clockRun(t => {
+    bc.grow(ramp(t, tW + .4, tW + 3.6));
+    fade(qm, ramp(t, 15.2, 15.5) * (1 - ramp(t, tF - .2, tF + .1)) * (.7 + .3 * Math.sin(t * 5)));
+    const kTh = ramp(t, 21.6, 22.4);
+    fade(th, kTh * (.45 + .55 * ramp(t, 26.5, 27.5)));
+    th.A.drop(1).mean(1).sd(ramp(t, 23, 23.8)); th.B.drop(1).mean(1).sd(ramp(t, 23, 23.8));
+    th.cv(ramp(t, 25.4, 26));
+    chips.forEach((c, i) => { pose(c, CHX[i], 610, ramp(t, 21.8 + i * .25, 22.2 + i * .25)); if (i < 2) c.tick(ramp(t, 22.4, 22.8)).dim(ramp(t, 22.4, 22.8)); else c.lit(ramp(t, i === 2 ? 22.6 : 24.6, i === 2 ? 23 : 25)); });
+  }, D);
+}],
+
+/* ---------- sd ---------- */
+['sd', 'The standard deviation', (m, D) => {
+  const p = panel(0), tU = m('units'), tM = m('meaning'), tO = m('outlier'), tN = m('names');
+  const fm = G(p, { o: 0 }); show(fm, .3, .5);
+  M(fm, ['SD = ', R('variance')], { x: 800, y: 130, size: 66, fill: SC.sd });
+  const rib = labelChip(p, 'the most used measure of spread · generally the best', { x: 800, y: 200, color: SC.sd, size: 24, o: 0 });
+  show(rib, 3.8, .4);
+  // the units
+  const u1 = G(p, { o: 0 }); show(u1, tU + .2, .4);
+  T(u1, 'variance:', { x: 560, y: 290, size: 30, anchor: 'end', weight: 800 });
+  T(u1, 'hours²', { x: 576, y: 290, size: 30, fill: SC.dim, anchor: 'start', weight: 800 });
+  const x1 = path(u1, 'M570 280H676', { stroke: SC.bad, 'stroke-width': 5 }, { o: 0 }); show(x1, tU + 2.2, .3);
+  const u2 = G(p, { o: 0 }); show(u2, tU + 2.6, .4);
+  T(u2, 'SD:', { x: 950, y: 290, size: 30, anchor: 'end', weight: 800 });
+  T(u2, 'hours', { x: 966, y: 290, size: 30, fill: SC.good, anchor: 'start', weight: 800 });
+  // the ten stays
+  const dp = dotPlot(p, { x: 760, y: 610, values: STAYS, min: 50, max: 260, step: 25, w: 1150, r: 11, unit: 'h', o: 0 });
+  show(dp, 1, .4);
+  const brk = path(p, 'M0 0', { stroke: SC.sd, 'stroke-width': 4 }, { o: 0 });
+  const brT = T(p, '', { x: 0, y: 0, size: 26, fill: SC.sd, anchor: 'middle', weight: 800, o: 0 });
+  const tdT = say(p, 'the typical distance of a value from the mean', 760, 440, tM + .5, { size: 26, fill: SC.sd });
+  hide(tdT, tO - .1, .3);
+  const olT = say(p, 'one outlier inflates the SD', 1150, 440, tO + 2.8, { size: 26, fill: SC.outlier });
+  hide(olT, tN - .3, .3);
+  // the symbols
+  const SY = [['s', 'a sample: divide by n − 1', 470, 30.5], ['SD', 'the same thing', 800, 25.5], ['σ', 'a whole population', 1130, 27.2]];
+  const sy = SY.map(([s, sub, x, t1]) => {
+    const g = G(p, { o: 0 }), c = labelChip(g, s, { x, y: 780, color: SC.sd, size: 32 });
+    const st1 = T(g, sub, { x, y: 840, size: 22, fill: SC.dim, anchor: 'middle', weight: 700, o: 0 }); show(st1, t1, .4);
+    return { g, c, t0: tN + .2 + (x - 470) / 330 * .7, x };
+  });
+  clockRun(t => {
+    const kOut = io(ramp(t, tO + .4, tO + 2.4)) * (1 - io(ramp(t, tN - 1.6, tN - .3)));
+    dp.drop(ramp(t, 1, 2.4)).mean(ramp(t, 2.6, 3.1)).move(OUT_I, OUT_V, kOut).outlier(OUT_I, ramp(kOut, .3, .8));
+    const s0 = dp.stats(), [ax] = dp.xOf(s0.mean - s0.sd), [bx] = dp.xOf(s0.mean + s0.sd), by = 520;
+    setD(brk, bracketD(ax, bx, by, 1, 14)); fade(brk, ramp(t, tM + .3, tM + .8) * (1 - ramp(t, tN - .3, tN)));
+    setTxt(brT, `SD = ${f1(s0.sd)} h`); pose(brT, (ax + bx) / 2, by - 16, ramp(t, tM + .5, tM + 1) * (1 - ramp(t, tN - .3, tN)));
+    sy.forEach(({ g, c, t0, x }) => { pose(g, 0, 0, ramp(t, t0, t0 + .4)); c.lit(x === 1130 ? hold(t, 27.2, 30.4) : x === 470 ? ramp(t, 30.5, 31) : 0); });
+  }, D);
+}],
+
+/* ---------- work ---------- */
+['work', 'Slide 10: the SD, step by step', (m, D) => {
+  const p = panel(0), tMn = m('mean'), tDv = m('dev'), tSq = m('sq'), tSu = m('sum'), tVa = m('var'), tRo = m('root'), tRe = m('read');
+  T(p, 'Length of stay (hours), 10 older women', { x: 250, y: 150, size: 24, anchor: 'middle', weight: 800 });
+  const tb = dataTable(p, { x: 250, y: 478, rowH: 46, headH: 50, size: 22,
+    cols: [{ title: 'X', w: 120 }, { title: 'X − x̄', w: 150, color: SC.dev }, { title: '(X − x̄)²', w: 170, color: SC.dev }],
+    rows: STAYS.map(v => [v, '', '']), total: ['', '', ''] });
+  const sk = stepTrack(p, { x: 1060, y: 70, labels: ['mean', 'deviations', 'squares', 'sum ÷ (n − 1)', 'square root'], gap: 190, r: 22, size: 19 });
+  const mT = G(p, { o: 0 }); show(mT, 19.6, .4);
+  M(mT, ['x̄ = ', F(sFmt(SUMX), String(N)), ` = ${sFmt(MEAN)}`], { x: 250, y: 862, size: 34, fill: SC.mean });
+  // the dot plot with arms
+  const dp = dotPlot(p, { x: 1050, y: 360, values: STAYS, min: 50, max: 140, step: 10, w: 860, r: 12, unit: 'h' });
+  const zero = labelChip(p, `sum of deviations = ${sFmt(sSum(DEVS))}`, { x: 1050, y: 470, color: SC.dev, size: 22, o: 0 });
+  // the deviation labels, page-local (the kit puts the level-0 labels at the height of the stacked 70's arm, so the
+  // arm struck through −19 and −8): one row above the stack for every dot, and the stacked dot's label beside it
+  // on its left, clear of its arm; the lower 70 shares the stacked dot's label, as in the kit
+  const DR = 12, AXY = 360, LV = STAYS.map((v, i) => STAYS.slice(0, i).filter(u => u === v).length);
+  const TOPI = STAYS.map((v, i) => LV[i] === STAYS.filter(u => u === v).length - 1);
+  const devLs = STAYS.map((v, i) => {
+    if (!TOPI[i]) return null;
+    const [dx] = dp.xOf(v), side = LV[i] > 0;
+    return T(p, sFmt(DEVS[i], 0, { plus: true }), { x: side ? dx - DR - 8 : dx, y: side ? AXY - DR - 2 - LV[i] * (2 * DR + 4) + 6 : AXY - 2 * (2 * DR + 4) - 18, size: 17, fill: SC.dev, anchor: side ? 'end' : 'middle', weight: 800, o: 0 });
+  }).filter(Boolean);
+  // the squares, side = |deviation| at U px per hour, in the data's order
+  const U = 3, GAPX = 26, BASE = 700, sides = DEVS.map(d => Math.abs(d) * U), totW = sSum(sides) + GAPX * (N - 1);
+  const sqX = []; { let xx = 1050 - totW / 2; sides.forEach(s0 => { sqX.push(xx + s0 / 2); xx += s0 + GAPX; }); }
+  const sqs = sides.map((s0, i) => {
+    const g = G(p, { x: sqX[i], y: BASE, o: 0 });
+    const r = mk('rect', { x: -s0 / 2, y: -s0, width: s0, height: s0, fill: SC.dev, 'fill-opacity': .3, stroke: SC.dev, 'stroke-width': 2 }, g);
+    const lb = T(g, sFmt(SQS[i]), { y: 26, size: 18, fill: SC.dev, anchor: 'middle', weight: 800 });
+    return { g, r, lb };
+  });
+  // the block of all the squares, its 3 × 3 cut (n − 1 = 9), the variance square and its side
+  const BS = Math.sqrt(SS) * U, BX = 720, BY = 640, CS = BS / 3;
+  const blk = G(p, { x: BX, y: BY, o: 0 });
+  mk('rect', { x: -BS / 2, y: -BS / 2, width: BS, height: BS, fill: SC.dev, 'fill-opacity': .3, stroke: SC.dev, 'stroke-width': 3 }, blk);
+  const cut = path(blk, `M${r1(-BS / 2 + CS)} ${r1(-BS / 2)}v${r1(BS)}M${r1(-BS / 2 + 2 * CS)} ${r1(-BS / 2)}v${r1(BS)}M${r1(-BS / 2)} ${r1(-BS / 2 + CS)}h${r1(BS)}M${r1(-BS / 2)} ${r1(-BS / 2 + 2 * CS)}h${r1(BS)}`, { stroke: SC.ink, 'stroke-width': 2.5, 'stroke-dasharray': '7 5' }); put(cut, { o: 0 });
+  const blkT = T(p, `sum = ${sFmt(SS)} h²`, { x: BX, y: BY - BS / 2 - 18, size: 26, fill: SC.dev, anchor: 'middle', weight: 800, o: 0 });
+  const cell = G(p, { o: 0 });
+  mk('rect', { x: -CS / 2, y: -CS / 2, width: CS, height: CS, fill: SC.dev, 'fill-opacity': .55, stroke: SC.ink, 'stroke-width': 2.5 }, cell);
+  const side = path(cell, `M${r1(-CS / 2)} ${r1(CS / 2)}h${r1(CS)}`, { stroke: SC.sample, 'stroke-width': 8 }); put(side, { o: 0 });
+  const CX = 1010, CY = 640;
+  const vT = G(p, { o: 0 }); show(vT, tVa + 1.6, .4);
+  M(vT, ['s', E(2), ' = ', F(sFmt(SS), `${N} − 1`), ` = ${f1(VAR)}`], { x: 1090, y: 600, size: 34, fill: SC.dev, anchor: 'start' });
+  T(vT, 'hours²  (the variance)', { x: 1230, y: 650, size: 22, fill: SC.dim, anchor: 'start', weight: 700 });
+  const sT = G(p, { o: 0 }); show(sT, tRo + .5, .4);
+  M(sT, ['s = ', R(f1(VAR)), ` = ${f1(SD)}`], { x: 1090, y: 740, size: 38, fill: SC.sample, anchor: 'start' });
+  T(sT, 'hours', { x: 1420, y: 740, size: 30, fill: SC.sample, anchor: 'start', weight: 800 });
+  const sideT = T(p, `${f1(SD)} h`, { x: CX, y: CY + CS / 2 + 34, size: 24, fill: SC.sample, anchor: 'middle', weight: 800, o: 0 });
+  // the band: one SD either side of the mean on the number line
+  const band = G(p, { o: 0 });
+  const [lx] = dp.xOf(MEAN - SD), [mx] = dp.xOf(MEAN), [rx] = dp.xOf(MEAN + SD);
+  mk('rect', { x: r1(lx), y: 290, width: r1(rx - lx), height: 70, fill: SC.sd, 'fill-opacity': .18 }, band);
+  path(band, bracketD(lx, mx - 4, 270) + bracketD(mx + 4, rx, 270), { stroke: SC.sample, 'stroke-width': 4 });
+  T(band, `${f1(SD)} h`, { x: (lx + mx) / 2, y: 256, size: 24, fill: SC.sample, anchor: 'middle', weight: 800 });
+  T(band, `${f1(SD)} h`, { x: (mx + rx) / 2, y: 256, size: 24, fill: SC.sample, anchor: 'middle', weight: 800 });
+  const rdT = say(p, `a typical stay lies about ${f0(SD)} hours from the mean of ${sFmt(MEAN)}`, 1050, 200, tRe + 1.5, { size: 26, fill: SC.sample });
+  void rdT;
+  const ROW = i => 6.2 + 1.15 * i;
+  clockRun(t => {
+    tb.rows(clamp01((t - 6.2) / 1.15 / (N + 1)));
+    STAYS.forEach((_, i) => {
+      tb.swap(i, 1, '', DEVS[i], ramp(t, tDv + .4 + .25 * i, tDv + .9 + .25 * i));
+      tb.swap(i, 2, '', SQS[i], ramp(t, tSq + .3 + .3 * i, tSq + .8 + .3 * i));
+    });
+    tb.swap('total', 0, '', SUMX, ramp(t, tMn + 1.4, tMn + 2));
+    tb.swap('total', 1, '', sSum(DEVS), ramp(t, 29.6, 30.2));
+    tb.swap('total', 2, '', SS, ramp(t, tSu + .2, tSu + .8));
+    tb.hiRow(0, hold(t, 36.8, 40.2)).hiRow(OUT_I, hold(t, 39.6, 44), SC.sample);
+    tb.ring('total', 1, hold(t, 29.8, tSq), SC.dev);
+    const dk = ramp(t, tDv + .4, tDv + 2.6) * (1 - ramp(t, tRe, tRe + .5));
+    dp.drop(clamp01((t - 6.2) / 1.15 / N)).mean(ramp(t, 21.2, 21.8)).devs(dk);
+    devLs.forEach(e => fade(e, ramp(t, tDv + 2.6, tDv + 3.2) * (1 - ramp(t, tSq, tSq + .5))));
+    fade(zero, ramp(t, 29.6, 30) * (1 - ramp(t, tSq, tSq + .4)));
+    // squares grow, then gather into the block
+    const kg = io(ramp(t, tSu + .2, tSu + 2));
+    sqs.forEach(({ g }, i) => {
+      const e = out(ramp(t, tSq + .3 + .3 * i, tSq + .9 + .3 * i));
+      pose(g, lerp(sqX[i], BX, kg), lerp(BASE, BY + sides[i] / 2, kg), e * (1 - ramp(kg, .6, 1)), lerp(.2, 1, e) * lerp(1, .6, kg));
+    });
+    // each square's number leaves before the squares gather (no numbers piling up on one spot)
+    sqs.forEach(({ lb }) => fade(lb, 1 - ramp(t, tSu - .2, tSu + .15)));
+    sqs.forEach(({ r }, i) => { const pulse0 = i === 0 ? bump(t, 37, 39) : i === OUT_I ? bump(t, 39.8, 42.4) : 0; r.setAttribute('fill-opacity', r1(.3 + .5 * pulse0)); });
+    fade(blk, ramp(kg, .5, 1)); fade(blkT, ramp(kg, .7, 1));
+    fade(cut, ramp(t, tVa + .3, tVa + 1));
+    const kc = io(ramp(t, tVa + 1.4, tVa + 2.6));
+    pose(cell, lerp(BX - BS / 2 + CS / 2, CX, kc), lerp(BY - BS / 2 + CS / 2, CY, kc), ramp(t, tVa + 1.3, tVa + 1.5));
+    fade(side, ramp(t, tRo + .3, tRo + .8)); fade(sideT, ramp(t, tRo + .6, tRo + 1));
+    fade(band, ramp(t, tRe + .2, tRe + .9));
+    sk.lit(0, hold(t, tMn, tDv)).lit(1, hold(t, tDv, tSq)).lit(2, hold(t, tSq, tVa)).lit(3, hold(t, tVa, tRo)).lit(4, hold(t, tRo, D + 1))
+      .done(t < tDv ? 0 : t < tSq ? 1 : t < tVa ? 2 : t < tRo ? 3 : t < tRe ? 4 : 5);
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0), S = 240, x0 = 320 - S / 2, y0 = 300;
+  T(p, `variance = ${Q1V} kg²`, { x: 320, y: 230, size: 32, fill: SC.dev, anchor: 'middle', weight: 800 });
+  mk('rect', { x: x0, y: y0, width: S, height: S, fill: SC.dev, 'fill-opacity': .3, stroke: SC.dev, 'stroke-width': 3 }, p);
+  const n = Math.sqrt(Q1V); let gl = '';
+  for (let i = 1; i < n; i++) gl += `M${r1(x0 + i * S / n)} ${y0}v${S}M${x0} ${r1(y0 + i * S / n)}h${S}`;
+  path(p, gl, { stroke: SC.ink, 'stroke-width': 1.5, 'stroke-opacity': .4 });
+  path(p, `M${x0} ${y0 + S + 22}h${S}`, { stroke: SC.sample, 'stroke-width': 7 });
+  T(p, 'side = ?', { x: 320, y: y0 + S + 62, size: 28, fill: SC.sample, anchor: 'middle', weight: 800 });
+  M(p, ['SD = ', R('variance')], { x: 320, y: 740, size: 40, fill: SC.sd });
+}, { ask: done => { const sd = Math.sqrt(Q1V);
+  return quiz(SIDE, [{
+    id: 'c-sd', prompt: [`A group of weights has a variance of ${Q1V} kg². What is the standard deviation?`],
+    build: choice([[`${Q1V} kg`], [`${sd} kg`], [`${Q1V / 2} kg`], [`${sFmt(Q1V * Q1V)} kg²`]], 1,
+      `Right. The SD is the square root of the variance: √${Q1V} = ${sd} kg, back in kilograms.`,
+      [`${Q1V} is the variance's own number. Take its square root.`, null,
+        `Halving is not the root: ${Q1V / 2} × ${Q1V / 2} is far more than ${Q1V}. Take the square root.`,
+        `That squares the variance again. Go the other way: take the square root.`]),
+  }], done); } }],
+
+/* ---------- cv ---------- */
+['cv', 'The coefficient of variation', (m, D) => {
+  const p = panel(0), tA = m('ages'), tF = m('formula'), tCa = m('ca'), tCb = m('cb'), tC = m('cmp'), tP = m('pp');
+  const q = say(p, 'Is an SD of 5 a lot?', 800, 70, .2, { size: 40, weight: 800 });
+  void q;
+  say(p, 'It depends on the mean.', 800, 118, 3.8, { size: 26, fill: SC.dim });
+  const px = axisPx(10, 35, 330, 1230);
+  const ax = G(p, { o: 0 }); show(ax, tA, .4);
+  axisLine(ax, px, 470, [10, 15, 20, 25, 30, 35], 'years');
+  const sa = spreadStrip(p, { px, Y: 240, mean: GA.mean, sd: GA.sd, label: 'group a', color: SC.series[1] });
+  const sb = spreadStrip(p, { px, Y: 380, mean: GB.mean, sd: GB.sd, label: 'group b', color: SC.series[2] });
+  show(sa, tA + .2, .4); show(sb, 11.95, .4);
+  const ba = cvBadge(p, { x: 1420, y: 240, sd: GA.sd, mean: GA.mean, full: false, dp: 0, o: 0 });
+  const bb = cvBadge(p, { x: 1420, y: 380, sd: GB.sd, mean: GB.mean, full: false, dp: 0, o: 0 });
+  show(ba, tCa + 4, .4); show(bb, tCb + 3.4, .4);
+  // the formula
+  const fm = G(p, { o: 0 }); show(fm, tF + .2, .5);
+  M(fm, ['CV = ', F('SD', 'mean'), ' × 100 %'], { x: 560, y: 620, size: 44, fill: SC.cv });
+  const rib = labelChip(p, 'an index of relative variation · no units', { x: 1150, y: 606, color: SC.cv, size: 24, o: 0 });
+  show(rib, 24.4, .4);
+  const la = G(p, { o: 0 }); show(la, tCa + .3, .4);
+  M(la, ['a:  ', F(sFmt(GA.sd), sFmt(GA.mean)), ` × 100 = ${f0(CVA)} %`], { x: 330, y: 760, size: 32, fill: SC.series[1], anchor: 'start' });
+  const lb = G(p, { o: 0 }); show(lb, tCb + .3, .4);
+  M(lb, ['b:  ', F(sFmt(GB.sd), sFmt(GB.mean)), ` × 100 = ${f0(CVB)} %`], { x: 880, y: 760, size: 32, fill: SC.series[2], anchor: 'start' });
+  const mv = labelChip(p, 'more variation', { x: 1420, y: 450, color: SC.series[2], size: 22, o: 0 }); show(mv, tC + .3, .4);
+  const d1 = say(p, `the slide: a difference of ${GAP} %`, 800, 860, 41.8, { size: 28, fill: SC.dim });
+  hide(d1, tP - .1, .3);
+  const d2 = say(p, `${CVB0} − ${CVA0} = ${GAP} percentage points`, 800, 860, tP + .3, { size: 30, fill: SC.sample, weight: 800 });
+  void d2;
+  clockRun(t => {
+    sa.pose({ k: io(ramp(t, 9, 10.2)) * (1 - .7 * bump(t, tCa + 1, tCa + 4)), glow: hold(t, tCa, tCb) });
+    sb.pose({ k: io(ramp(t, 14.2, 15.4)) * (1 - .4 * bump(t, tCb + .8, tCb + 3.4)), glow: Math.max(hold(t, tCb, tC), ramp(t, tC, tC + .5)) });
+    ba.glow(hold(t, tCa + 4, tCb)); bb.glow(ramp(t, tC, tC + .5));
+  }, D);
+}],
+
+/* ---------- units ---------- */
+['units', 'Different units', (m, D) => {
+  const p = panel(0), tAg = m('age'), tP = m('pct'), tMo = m('more');
+  const j1 = noteCard(p, { x: 430, y: 100, w: 640, title: '1   same unit, different means', color: SC.series[1], size: 26, o: 0 });
+  const j2 = noteCard(p, { x: 1170, y: 100, w: 640, title: '2   different units', color: SC.series[2], size: 26, o: 0 });
+  show(j1, 1, .4); show(j2, 8.5, .4);
+  // the two measures, each with its own unit
+  const CARD = [[430, 'Age', 'years', GA.mean, GA.sd, SC.series[1], CVA0], [1170, 'Weekly income', 'US dollars', INC.mean, INC.sd, SC.series[3], CVI]];
+  const cards = CARD.map(([x, name, unit, mean, sd, color, cv], i) => {
+    const g = G(p, { o: 0 }); show(g, tAg + .2 + i * 1.2, .4);
+    box(g, x - 300, 190, 600, 210, { stroke: color });
+    T(g, name, { x, y: 236, size: 30, fill: color, anchor: 'middle', weight: 800 });
+    T(g, `mean ${sFmt(mean)}  ·  SD ${sFmt(sd)}`, { x, y: 280, size: 26, anchor: 'middle', weight: 700 });
+    // the fraction SD / mean with the units, which peel off
+    T(g, sFmt(sd), { x: x - 10, y: 334, size: 26, anchor: 'end', weight: 800 });
+    T(g, sFmt(mean), { x: x - 10, y: 380, size: 26, anchor: 'end', weight: 800 });
+    path(g, `M${x - 150} 346H${x + 150}`, { stroke: COL.chalk, 'stroke-width': 3 });
+    const u1 = T(g, unit, { x: x + 4, y: 334, size: 24, fill: SC.dim, anchor: 'start', weight: 700 });
+    const u2 = T(g, unit, { x: x + 4, y: 380, size: 24, fill: SC.dim, anchor: 'start', weight: 700 });
+    return { g, u1, u2, x, cv, color };
+  });
+  const vs = G(p, { o: 0 }); show(vs, 14.6, .4); hide(vs, tP - .2, .3);
+  T(vs, `${sFmt(GA.sd)} years  against  ${sFmt(INC.sd)} dollars ?`, { x: 800, y: 470, size: 30, fill: SC.dim, anchor: 'middle', weight: 800 });
+  path(vs, 'M520 460H1080', { stroke: SC.bad, 'stroke-width': 4 });
+  say(p, 'the units cancel: a percentage with no units', 800, 470, tP + 1.6, { size: 28, fill: SC.cv });
+  // the CV bars, 0–30 %
+  const px = axisPx(0, 30, 360, 1320);
+  const bars = G(p, { o: 0 }); show(bars, 24, .4);
+  axisLine(bars, px, 780, [0, 5, 10, 15, 20, 25, 30], '%');
+  const BR = [[620, 'Age', CVA0, SC.series[1], 24.5], [710, 'Income', CVI, SC.series[3], 26.4]];
+  const brs = BR.map(([y, name, cv, color, t0]) => {
+    T(bars, name, { x: 340, y: y + 9, size: 26, fill: color, anchor: 'end', weight: 800 });
+    const r = mk('rect', { x: px(0), y: y - 22, width: 0, height: 44, rx: 6, fill: color, 'fill-opacity': .75 }, bars);
+    const lab = T(bars, `CV = ${sFmt(cv)} %`, { x: 0, y: y + 9, size: 26, fill: color, anchor: 'start', weight: 800, o: 0 });
+    return { r, lab, cv, y, t0 };
+  });
+  const gapG = G(p, { o: 0 }); show(gapG, tMo + .3, .4);
+  path(gapG, `M${r1(px(CVA0))} 600V735M${r1(px(CVI))} 680V735`, { stroke: SC.sample, 'stroke-width': 2.5, 'stroke-dasharray': '6 5' });
+  const gx0 = px(CVA0), gx1 = px(CVI);
+  path(gapG, bracketD(gx0, gx1, 738, -1, 10), { stroke: SC.sample, 'stroke-width': 4 });
+  T(gapG, `+${sFmt(MORE)} points: nearly ${f0(MORE)} more`, { x: (gx0 + gx1) / 2 + 220, y: 862, size: 28, fill: SC.sample, anchor: 'middle', weight: 800 });
+  clockRun(t => {
+    j1.glow(hold(t, 1, 8.4)); j2.glow(ramp(t, 8.5, 9));
+    j1.dim(ramp(t, 8.5, 9));
+    cards.forEach(({ u1, u2 }) => { const k = io(ramp(t, tP + .3, tP + 1.4)); [u1, u2].forEach((u, j) => { const s0 = st(u); const y0 = j ? 380 : 334; pose(u, s0.x, y0 - k * 30, 1 - k); }); });
+    brs.forEach(({ r, lab, cv, y, t0 }) => {
+      const k = out(ramp(t, t0, t0 + 1)), w = r1(px(cv * k) - px(0));
+      if (r._w !== w) { r.setAttribute('width', w); r._w = w; }
+      pose(lab, px(cv * k) + 16, y + 9, ramp(t, t0 + .7, t0 + 1));
+    });
+  }, D);
+}],
+
+/* ---------- rule ---------- */
+['rule', 'More than 20 %', (m, D) => {
+  const p = panel(0), tB = m('b'), tC = m('caveat');
+  say(p, 'How big is big?', 800, 80, .2, { size: 40, weight: 800 });
+  const gg = cvGauge(p, { x: 800, y: 430, w: 1200, max: 40,
+    marks: [[CVA0, `group a ${CVA0} %`, SC.series[1]], [CVI, `income ${sFmt(CVI)} %`, SC.series[3]], [CVB0, `group b ${CVB0} %`, SC.series[2]]] });
+  const rl = G(p, { o: 0 }); show(rl, 3.6, .4);
+  T(rl, `CV more than ${LINE} %: heterogeneous data`, { x: 800, y: 200, size: 32, fill: SC.sample, anchor: 'middle', weight: 800 });
+  labelChip(rl, "the lecture's guide", { x: 800, y: 254, color: SC.sample, size: 22 });
+  const sl = G(p, { o: 0 }); show(sl, tC + .3, .4);
+  T(sl, 'the slide: "excessive outliers"', { x: 800, y: 640, size: 26, fill: SC.dim, anchor: 'middle', weight: 700 });
+  const sl2 = say(p, 'more carefully: values widely scattered around the mean', 800, 700, tC + 3, { size: 30, fill: SC.ink, weight: 800 });
+  void sl2;
+  const rt = labelChip(p, 'a rule of thumb, not a law', { x: 800, y: 780, color: SC.sample, size: 26, o: 0 }); show(rt, 21.5, .4);
+  clockRun(t => {
+    gg.pose({ line: io(ramp(t, 1, 2.4)), zones: ramp(t, 5.5, 6.3),
+      marks: [ramp(t, tB + 2.8, tB + 3.4), ramp(t, tB + 3.4, tB + 4), ramp(t, tB + .4, tB + 1)], lift: [0, 0, bump(t, tB + 1, tB + 2.4)] });
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'days in hospital', { x: 320, y: 200, size: 28, anchor: 'middle', weight: 800 });
+  const px = axisPx(0, 70, 120, 560);
+  axisLine(p, px, 640, [0, 10, 20, 30, 40, 50, 60, 70]);
+  [['Ward A', Q2.A, 400, SC.series[1]], ['Ward B', Q2.B, 520, SC.series[2]]].forEach(([name, g0, Y, color]) => {
+    T(p, name, { x: px(g0.mean), y: Y - 56, size: 24, fill: color, anchor: 'middle', weight: 800 });
+    mk('rect', { x: r1(px(g0.mean - g0.sd)), y: Y - 16, width: r1(px(g0.mean + g0.sd) - px(g0.mean - g0.sd)), height: 32, rx: 6, fill: SC.sd, 'fill-opacity': .35, stroke: SC.sd, 'stroke-width': 2 }, p);
+    path(p, `M${r1(px(g0.mean))} ${Y - 24}V${Y + 24}`, { stroke: SC.mean, 'stroke-width': 5 });
+    T(p, `mean ${g0.mean}, SD ${g0.sd}`, { x: px(g0.mean), y: Y + 52, size: 20, fill: SC.dim, anchor: 'middle', weight: 700 });
+  });
+}, { ask: done => { const a = sCVof(Q2.A.sd, Q2.A.mean), b = sCVof(Q2.B.sd, Q2.B.mean);
+  return quiz(SIDE, [{
+    id: 'c-cv', prompt: [`Ward A: mean stay ${Q2.A.mean} days, SD ${Q2.A.sd}. Ward B: mean ${Q2.B.mean} days, SD ${Q2.B.sd}. Which ward varies more, relative to its mean?`],
+    build: choice([['Ward A'], ['Ward B'], ['both equally'], ['cannot tell']], 0,
+      `Right. CV of A = ${Q2.A.sd} ÷ ${Q2.A.mean} × 100 = ${f0(a)} %; CV of B = ${Q2.B.sd} ÷ ${Q2.B.mean} × 100 = ${f0(b)} %.`,
+      [null, `B has the larger SD, but a much larger mean: its CV is only ${f0(b)} %, against ${f0(a)} % for A.`,
+        `Work out each CV: ${f0(a)} % and ${f0(b)} % are not equal.`,
+        `The CV answers it: divide each SD by its mean and multiply by 100.`]),
+  }], done); } }],
+
+/* ---------- wrap ---------- */
+['wrap', 'Standard deviation and CV', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const th = twoGroups(p, { x: 720, y: 320, s: .8 });
+  const c1 = noteCard(p, { x: 300, y: 650, w: 500, title: 'SD = √variance', color: SC.sd, lines: ['in the original units', 'pulled by outliers, like the mean'], o: 0 });
+  const c2 = noteCard(p, { x: 820, y: 650, w: 500, title: 'CV = SD ÷ mean × 100 %', color: SC.cv, lines: ['different means, different units', 'a percentage with no units'], o: 0 });
+  const c3 = noteCard(p, { x: 1310, y: 650, w: 440, title: `above ${LINE} %: heterogeneous`, color: SC.sample, lines: ["the lecture's guide"], o: 0 });
+  show(c1, .5, .4); show(c3, t4 + .2, .4); show(c2, t3 + .2, .4);
+  const sk = stepTrack(p, { x: 800, y: 800, labels: ['mean', 'deviations', 'squares', 'sum ÷ (n − 1)', 'square root'], gap: 200, r: 20, size: 18, o: 0 });
+  show(sk, t2, .4);
+  const nx = labelChip(p, 'next: percentiles and quartiles', { x: 1410, y: 40, color: SC.quartile, size: 22, o: 0 }); show(nx, t4 + 2.5, .4);
+  clockRun(t => {
+    th.A.drop(1).mean(1).sd(ramp(t, .5, 1.2)); th.B.drop(1).mean(1).sd(ramp(t, .5, 1.2));
+    th.cv(ramp(t, t3 + .5, t3 + 1));
+    c1.glow(hold(t, .5, t2)); c2.glow(hold(t, t3 + .2, t4)); c3.glow(ramp(t, t4 + .2, t4 + .6));
+    sk.build(ramp(t, t2 + .1, t2 + 5)).done(ramp(t, t2 + .5, t2 + 6.5) * 5);
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  at('nd', g => {
+    frame(g);
+    [['centre', SC.mean, 1130], ['spread', SC.range, 1410]].forEach(([s, c, x]) => {
+      path(g, `M${x - 110} 470L${x - 90} 620H${x + 90}L${x + 110} 470Z`, { fill: c, 'fill-opacity': .2, stroke: c, 'stroke-width': 3 });
+      T(g, s, { x, y: 670, size: 26, fill: c, anchor: 'middle', weight: 800 });
+    });
+    ['range', 'median', 'SD', 'variance'].forEach((s, i) => labelChip(g, s, { x: 1130 + (i % 2) * 280, y: 220 + Math.floor(i / 2) * 80, color: SC.cream, size: 24 }));
+    cap(g, 'sort the four chips');
+  });
+  at('range', g => {
+    frame(g);
+    dotPlot(g, { x: 1270, y: 450, values: AGES5, min: 26, max: 38, step: 2, w: 440, r: 13, unit: 'y' });
+    cap(g, 'five ages: the span from end to end');
+  });
+  at('root', g => {
+    frame(g);
+    const S = 270, x0 = 1270 - S / 2, y0 = 260, n = Math.sqrt(ROOT81); let gl = '';
+    mk('rect', { x: x0, y: y0, width: S, height: S, fill: SC.dev, 'fill-opacity': .3, stroke: SC.dev, 'stroke-width': 3 }, g);
+    for (let i = 1; i < n; i++) gl += `M${r1(x0 + i * S / n)} ${y0}v${S}M${x0} ${r1(y0 + i * S / n)}h${S}`;
+    path(g, gl, { stroke: SC.ink, 'stroke-width': 1.5, 'stroke-opacity': .4 });
+    T(g, `variance = ${ROOT81} kg²`, { x: 1270, y: 220, size: 28, fill: SC.dev, anchor: 'middle', weight: 800 });
+    M(g, ['SD = ', R(String(ROOT81)), ' = ?'], { x: 1270, y: 640, size: 40, fill: SC.sd });
+    cap(g, 'a square of area 81: its side?');
+  });
+  at('units', g => {
+    frame(g);
+    T(g, 'variance', { x: 1150, y: 330, size: 30, anchor: 'middle', weight: 800 });
+    T(g, 'kg²', { x: 1150, y: 400, size: 44, fill: SC.dim, anchor: 'middle', weight: 800 });
+    path(g, 'M1105 386H1195', { stroke: SC.bad, 'stroke-width': 5 });
+    T(g, 'SD', { x: 1400, y: 330, size: 30, anchor: 'middle', weight: 800 });
+    T(g, 'kg', { x: 1400, y: 400, size: 44, fill: SC.good, anchor: 'middle', weight: 800 });
+    statIcon(g, 'scale', { x: 1270, y: 560, size: 120, color: SC.cream });
+    cap(g, 'what unit does each come in?');
+  });
+  at('out', g => {
+    frame(g);
+    dotPlot(g, { x: 1210, y: 450, values: SMALL, min: 0, max: 6, step: 1, w: 340, r: 13, unit: 'd' });
+    const og = G(g, { x: 1480, y: 437 });
+    mk('circle', { r: 13, fill: SC.outlier }, og); mk('circle', { r: 20, fill: 'none', stroke: SC.outlier, 'stroke-width': 3 }, og);
+    T(g, sFmt(BIG), { x: 1480, y: 490, size: 24, fill: SC.outlier, anchor: 'middle', weight: 800 });
+    path(g, 'M1420 437h28', { stroke: SC.outlier, 'stroke-width': 3, 'stroke-dasharray': '5 4' });
+    T(g, `SD = ${sFmt(sSD(SMALL))} days`, { x: 1270, y: 300, size: 28, fill: SC.sd, anchor: 'middle', weight: 800 });
+    cap(g, 'one very long stay joins');
+  });
+  at('cv', g => {
+    frame(g);
+    M(g, ['CV = ', F('SD', 'mean'), ' × 100'], { x: 1250, y: 330, size: 40, fill: SC.cv });
+    M(g, ['= ', F(String(PCV.sd), String(PCV.mean)), ' × 100'], { x: 1250, y: 490, size: 40, fill: SC.cv });
+    T(g, 'mm Hg over mm Hg: no units', { x: 1270, y: 620, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+    cap(g, 'answer in per cent');
+  });
+  at('which', g => {
+    frame(g);
+    [['Age', 'years', 1140, SC.series[1]], ['Weight', 'kg', 1400, SC.series[3]]].forEach(([s, u, x, c]) => {
+      box(g, x - 110, 250, 220, 180, { stroke: c });
+      T(g, s, { x, y: 320, size: 30, fill: c, anchor: 'middle', weight: 800 });
+      T(g, u, { x, y: 380, size: 26, fill: SC.dim, anchor: 'middle', weight: 700 });
+    });
+    T(g, 'which spreads more?', { x: 1270, y: 560, size: 30, anchor: 'middle', weight: 800 });
+    cap(g, 'different units');
+  });
+  at('het', g => {
+    frame(g);
+    cvGauge(g, { x: 1270, y: 450, w: 480, max: 40 }).pose({});
+    cap(g, 'work out each CV first');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('nd');
+}, { ask: done => {
+  const big = [...SMALL, BIG], sdBig = sSD(big), sdS = sSD(SMALL), mn = sMin(AGES5), mx = sMax(AGES5);
+  const het = HET.map(([mean, sd]) => sCVof(sd, mean));
+  return quiz(PRACTICE, [
+  { id: 'p-nd', prompt: ['Which of these is NOT a measure of dispersion?'],
+    build: withPic('nd', choice([['range'], ['median'], ['standard deviation'], ['variance']], 1,
+      'Right. The median is a measure of central tendency: the middle value. The other three measure spread.',
+      ['The range is a measure of spread: maximum minus minimum.', null,
+        'The standard deviation is the most used measure of spread.',
+        'The variance measures spread, in squared units.'])) },
+  { id: 'p-range', prompt: [`Five people are aged ${AGES5.join(', ')} years. What is the age range, in years?`],
+    build: withPic('range', choice([[String(mx)], [String(sMean(AGES5))], [String(mn)], [String(sRange(AGES5))]], 3,
+      `Right. Range = maximum − minimum = ${mx} − ${mn} = ${sRange(AGES5)} years.`,
+      [`${mx} is the largest age. Subtract the smallest.`, `${sMean(AGES5)} is the mean, a centre, not a spread.`,
+        `${mn} is the smallest age. Subtract it from the largest.`, null])) },
+  { id: 'p-root', prompt: [`A sample's variance is ${ROOT81} kg². What is its standard deviation, in kg?`],
+    build: withPic('root', blanks([
+      { parts: ['SD: ', { box: String(Math.sqrt(ROOT81)) }, ' kg'], why: `SD = √${ROOT81} = ${Math.sqrt(ROOT81)} kg.`, hint: 'Take the square root of the variance.' },
+    ])) },
+  { id: 'p-units', prompt: ['Why is the standard deviation preferred to the variance for describing data?'],
+    build: withPic('units', choice([['it is always smaller than the mean'], ['it is in the original units of the data'], ['it ignores outliers'], ['it needs no mean']], 1,
+      'Right. The variance is in squared units (kg²); its square root, the SD, is back in kg.',
+      ['Not always: a very spread group can have an SD bigger than its mean.', null,
+        'It does not: like the mean, the SD is pulled by outliers.',
+        'It does: every deviation is measured from the mean.'])) },
+  { id: 'p-out', prompt: [`Stays of ${SMALL.join(', ')} days have an SD of ${sFmt(sdS)} days. One patient stays ${BIG} days instead. What happens to the SD?`],
+    build: withPic('out', choice([['it stays about the same'], ['it falls'], [`it rises sharply (to ${sFmt(sdBig)})`], ['it becomes zero']], 2,
+      `Right. The SD, like the mean, is affected by extreme values: it jumps from ${sFmt(sdS)} to ${sFmt(sdBig)} days.`,
+      ['That is the median\'s strength, not the SD\'s. One far value makes its deviation huge.',
+        'A value far from the others widens the spread; it cannot narrow it.', null,
+        'The SD is zero only when every value is the same.'])) },
+  { id: 'p-cv', prompt: [`Blood pressure: mean ${PCV.mean} mm Hg, SD ${PCV.sd} mm Hg. What is the coefficient of variation, in per cent?`],
+    build: withPic('cv', blanks([
+      { parts: ['CV: ', { box: String(sCVof(PCV.sd, PCV.mean)) }, ' %'], why: `${PCV.sd} ÷ ${PCV.mean} × 100 = ${sFmt(sCVof(PCV.sd, PCV.mean))} %.`, hint: 'Divide the SD by the mean, then multiply by 100.' },
+    ])) },
+  { id: 'p-which', prompt: ['You want to compare the spread of ages (years) with the spread of weights (kg). Which tool?'],
+    build: withPic('which', choice([['the range'], ['the variance'], ['the median'], ['the coefficient of variation']], 3,
+      'Right. The CV divides each SD by its own mean, so the units cancel and the two percentages compare fairly.',
+      ['The range keeps its units: years cannot be set against kilograms.',
+        'The variance is in squared units, years² against kg²: no fair comparison.',
+        'The median is a centre, not a measure of spread.', null])) },
+  { id: 'p-het', prompt: [`Apply the lecture's ${LINE} % guide to each group.`],
+    build: withPic('het', grid(HET.map(([mean, sd], i) => ({
+      parts: [`mean ${mean}, SD ${sd}`], ans: [het[i] > LINE ? 'h' : 'n'], why: `CV ${sFmt(het[i])} %`,
+    })), [['h', 'heterogeneous', SC.range, 'H'], ['n', 'not', SC.good, 'N']], { multi: false, text: true })) },
+  ], done, 'Chapter practice'); } }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

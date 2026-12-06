@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 7, Lesson 2: The Interquartile Range — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 7 (Measures of location), lesson 2: a growth chart on a clinic wall and its middle band; the
+// chapter's ordered strip with the quartile cuts, IQR = Q3 − Q1, four quarters, the middle 50 % and the range; slide 7's
+// steps on seven children (main median, the median of each half, subtract); check 1; the outlier experiment (37 → 90 kg:
+// the range jumps, the IQR stays); slide 9's twenty tumours (positions 5th and 16th, IQR 4); the two quartile methods for
+// an even count (halves 2.75 / 6.25 / 3.5 against the lecture's positions 2.5 / 6.5 / 4); check 2; growth charts; wrap;
+// practice. Plan, errata and beats: books/biostatistics/chapters/chapter-07/lesson-02.md.
+const CHAPTER = { number: 702, label: '7, lesson 2', title: 'The Interquartile Range', minutes: 7, language: 'en', lead: false, next: '../../chapter-08/lesson-01/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+function pose(e, x, y, o) {
+  const s = st(e), X = r1(x), Y = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (s.x !== X || s.y !== Y || s.o !== O) put(e, { x: X, y: Y, o: O });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+function setD(e, d) { if (e._d !== d) { e.setAttribute('d', d); e._d = d; } return e; }
+function setA(e, k, v) { if (e['_a' + k] !== v) { e.setAttribute(k, v); e['_a' + k] = v; } return e; }
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+// a bracket over [xa, xb] at y, tips pointing down (dir 1) or up (dir −1)
+const bracketD = (xa, xb, y, dir = 1, tip = 14) => `M${r1(xa)} ${r1(y + dir * tip)}V${r1(y)}H${r1(xb)}V${r1(y + dir * tip)}`;
+// a bracket drawn out from its middle: k 0 → nothing, 1 → full
+const growBracket = (xa, xb, y, k, dir = 1) => (k <= 0 ? 'M0 0' : bracketD(lerp((xa + xb) / 2, xa, k), lerp((xa + xb) / 2, xb, k), y, dir));
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const KIDS = [8, 10, 15, 23, 25, 34, 37];                    // slides 10–11: seven children's weights (kg)
+const QK = sQuartiles(KIDS, 'halves'), QKP = sQuartiles(KIDS, 'positions');
+const BIG = 90, KIDS_OUT = KIDS.map((v, i) => (i === 6 ? BIG : v));
+const QKO = sQuartiles(KIDS_OUT, 'halves');
+const TUM = [0.5, 1.2, 2.1, 2.5, 2.5, 3, 3.8, 4, 4.2, 4.5, 5, 5, 5, 5, 6, 6.5, 7, 8, 9.5, 13];   // slide 9: sarcoma diameters (cm)
+const QH = sQuartiles(TUM, 'halves'), QP = sQuartiles(TUM, 'positions');
+const NT = TUM.length, P1 = QP.pos[0], P3 = QP.pos[2], I1 = Math.round(P1) - 1, I3 = Math.round(P3) - 1;   // 5.25 → 5th, 15.75 → 16th
+const ORD = j => j + (j === 1 ? 'st' : j === 2 ? 'nd' : j === 3 ? 'rd' : 'th');
+const Q1C = { q1: 12, q3: 30 };                                 // check 1
+const NINE = [4, 7, 9, 12, 15, 18, 22, 26, 30], Q9 = sQuartiles(NINE, 'halves');
+const MEAN_DOTS = [3, 4, 5, 5, 6, 30];
+const f = v => sFmt(v), fcm = v => sFmt(v) + ' cm', fkg = v => sFmt(v) + ' kg';
+
+/* ---------- page-local pieces ---------- */
+// The chapter's ordered strip: n dots in order on a line, a percentile ruler under it, the three quartile cuts, the four
+// 25 % parts, the middle 50 % wash, the IQR and range brackets, and an outlier that runs off to the right.
+// .pose({dots, ruler, q: [k1, k2, k3], quart: [k × 4], lit: [k × 4], mid, iqr, range, out}) every frame
+function qStrip(p, { x = 800, y = 450, w = 1200, n = 40, s = 1, o = 1, iqrText = 'IQR = Q3 − Q1', rangeText = 'range = max − min', size = 26, pct = true } = {}) {
+  const g = G(p, { x, y, s, o }), X = j => -w / 2 + w * (j + .5) / n, P = q => -w / 2 + w * q;
+  const wash = mk('rect', { x: P(.25), y: -28, width: w / 2, height: 56, rx: 10, fill: SC.iqr, 'fill-opacity': .3 }, g); put(wash, { o: 0 });
+  path(g, `M${-w / 2 - 12} 0H${w / 2 + 12}`, { stroke: SC.faint, 'stroke-width': 3 });
+  const dots = Array.from({ length: n }, (_, j) => mk('circle', { cx: r1(X(j)), cy: 0, r: 9, fill: SC.data }, g));
+  const ruler = G(g, { y: 48, o: 0 });
+  path(ruler, `M${-w / 2} 0H${w / 2}`, { stroke: SC.ruler, 'stroke-width': 3 });
+  for (let q = 0; q <= 20; q++) path(ruler, `M${r1(P(q / 20))} 0V${q % 5 ? 9 : 16}`, { stroke: SC.ruler, 'stroke-width': 2.5 });
+  [0, 25, 50, 75, 100].forEach(v => T(ruler, v + 'th', { x: P(v / 100), y: 42, size: 20, fill: SC.dim, anchor: 'middle', weight: 700 }));
+  if (pct) T(ruler, 'percentile', { x: w / 2 + 28, y: 8, size: 19, fill: SC.dim, anchor: 'start', weight: 700 });
+  const cuts = [1, 2, 3].map(i => {
+    const cg = G(g, { o: 0 });
+    path(cg, `M${r1(P(i / 4))} -66V34`, { stroke: SC.quartile, 'stroke-width': 4, 'stroke-dasharray': '9 6' });
+    T(cg, 'Q' + i, { x: P(i / 4), y: -78, size, fill: SC.quartile, anchor: 'middle', weight: 800 });
+    return cg;
+  });
+  const quart = [0, 1, 2, 3].map(i => T(g, '25 %', { x: P(.125 + i * .25), y: -36, size: 22, fill: SC.dim, anchor: 'middle', weight: 800, o: 0 }));
+  const midT = T(g, 'middle 50 %', { x: 0, y: 124, size: size, fill: SC.iqr, anchor: 'middle', weight: 800, o: 0 });
+  const iqrB = path(g, 'M0 0', { stroke: SC.iqr, 'stroke-width': 4.5 }), iqrT = T(g, iqrText, { x: 0, y: -146, size: size + 2, fill: SC.iqr, anchor: 'middle', weight: 800, o: 0 });
+  const rngB = path(g, 'M0 0', { stroke: SC.range, 'stroke-width': 4.5 }), rngT = T(g, rangeText, { x: 0, y: -216, size: size + 2, fill: SC.range, anchor: 'middle', weight: 800, o: 0 });
+  const ring = mk('circle', { cx: r1(X(n - 1)), cy: 0, r: 17, fill: 'none', stroke: SC.outlier, 'stroke-width': 3.5 }, g); put(ring, { o: 0 });
+  return Object.assign(g, {
+    X, P,
+    pose({ dots: kd = 1, ruler: kr = 1, q = [1, 1, 1], quart: kq = [0, 0, 0, 0], lit = [0, 0, 0, 0], mid = 0, iqr = 0, range = 0, out: ko = 0, ends = 0 } = {}) {
+      const shift = ko * 150;
+      dots.forEach((d, j) => {
+        const isOut = j === n - 1, isEnd = j === 0 || j === n - 1;
+        fade(d, ramp(kd * (n + 6) - j, 0, 6));
+        setA(d, 'cx', String(r1(X(j) + (isOut ? shift : 0))));
+        setA(d, 'fill', isOut && ko > 0 ? skMix(SC.data, SC.outlier, ramp(ko, 0, .4)) : isEnd ? skMix(SC.data, SC.range, ends) : SC.data);
+      });
+      setA(ring, 'cx', String(r1(X(n - 1) + shift))); fade(ring, ramp(ko, .6, 1));
+      fade(ruler, kr);
+      cuts.forEach((c, i) => fade(c, q[i]));
+      quart.forEach((e, i) => { fade(e, kq[i]); setA(e, 'fill', skMix(SC.dim, SC.sample, lit[i])); });
+      fade(wash, mid * .9 + 0); fade(midT, mid);
+      setD(iqrB, growBracket(P(.25), P(.75), -128, iqr)); fade(iqrT, ramp(iqr, .5, 1));
+      setD(rngB, growBracket(X(0) - 12, X(n - 1) + shift + 12, -198, range)); fade(rngT, ramp(range, .5, 1));
+      pose(rngT, (X(0) + X(n - 1) + shift) / 2, -216, ramp(range, .5, 1));
+      return g;
+    },
+  });
+}
+
+// the kit's bar strip geometry (look 'bar'): a bar's top in the strip's own frame, from the values it is showing
+const barTop = (vals, i, h) => -Math.max(2, vals[i] / Math.max(...vals) * h);
+
+// the growth chart's own model (stats.js growthChart, defaults): a point's place in the chart's frame
+const GC = { w: 760, h: 460, months: 24, wmin: 2, wmax: 16 };
+const gcX = a => -GC.w / 2 + a / GC.months * GC.w, gcY = v => GC.h / 2 - (v - GC.wmin) / (GC.wmax - GC.wmin) * GC.h;
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'The middle band', (m, D) => {
+  const p = panel(0), tW = m('wall'), tB = m('band'), tI = m('idea');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  clinicWall(W, { x: 800, y: 450, chart: null, scale: false, poster: false, ruler: true });
+  const gc = growthChart(W, { x: 700, y: 380, s: .85 });
+  const age = 12, wt = gc.weightAt(age, 50) + .25;
+  const sc = weighScale(W, { x: 1290, y: 790, s: .62, baby: true, max: 20 });
+  const bandL = labelChip(W, 'the middle half', { x: 700 + gcX(15) * .85, y: 380 + gcY(gc.weightAt(15, 75)) * .85 - 44, color: SC.iqr, size: 22, o: 0 });
+  // the title card over the floor
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tW - .3, .5);
+  box(ttl, 230, 700, 1140, 160, { fill: SC.board, stroke: SC.cardEdge });
+  T(ttl, 'BIOSTATISTICS · CHAPTER 7 · LESSON 2', { x: 800, y: 752, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'The Interquartile Range', { x: 800, y: 816, size: 50, anchor: 'middle', weight: 800 });
+  const zoomTo = { x: 700 + gcX(15) * .85, y: 380 + gcY(gc.weightAt(15, 50)) * .85 - 20, z: 1.5 };
+  cam.to(zoomTo, tI + .2, 2.4);
+  clockRun(t => {
+    gc.curves(ramp(t, .6, 3.6)).labels(ramp(t, 3.2, 3.8)).band(ramp(t, tB + .3, tB + 1.6) * (1 - .35 * bump(t, tB + 1.6, tB + 3.4)));
+    gc.dot(age, wt, ramp(t, 9.3, 9.8));
+    fade(sc, ramp(t, tW + .3, tW + .8));
+    sc.read(lerp(0, wt, io(ramp(t, 6.8, 8.6))));
+    fade(bandL, ramp(t, tI + 2.8, tI + 3.3));
+  }, D);
+}],
+
+/* ---------- idea ---------- */
+['idea', 'Q3 minus Q1', (m, D) => {
+  const p = panel(0), tI = m('iqr'), tF = m('four'), tM = m('mid'), tR = m('range');
+  const qs = qStrip(p, { x: 800, y: 480, w: 1200, n: 40 });
+  T(p, 'the data, in order', { x: 200, y: 650, size: 22, fill: SC.dim, anchor: 'start', weight: 700 });
+  const d1 = say(p, 'Q1 = the 25th percentile', 520, 760, 2.6, { size: 26, fill: SC.quartile });
+  const d2 = say(p, 'Q3 = the 75th percentile', 1080, 760, 6.5, { size: 26, fill: SC.quartile });
+  hide(d1, tF - .3, .3); hide(d2, tF - .3, .3);
+  const mm = say(p, 'the width of the middle 50 %', 800, 790, tM + 3.6, { size: 26, fill: SC.iqr });
+  hide(mm, tR - .3, .3);
+  const re = say(p, 'the width of everything, ends included', 800, 790, tR + 3.6, { size: 26, fill: SC.range });
+  void re;
+  clockRun(t => {
+    qs.pose({ dots: ramp(t, .2, 1.8), ruler: ramp(t, 1.4, 2), q: [ramp(t, 2.6, 3.1), ramp(t, tF + .3, tF + .8), ramp(t, 6.5, 7)],
+      quart: [0, 1, 2, 3].map(i => ramp(t, tF + 1.4 + i * .5, tF + 1.8 + i * .5)),
+      lit: [0, 1, 2, 3].map(i => bump(t, tF + 1.4 + i * .9, tF + 2.6 + i * .9) + (i === 1 || i === 2 ? ramp(t, tM, tM + .5) : 0)),
+      mid: ramp(t, tM + .3, tM + 1.2), iqr: ramp(t, tI + .3, tI + 1.4), range: ramp(t, tR + .3, tR + 1.6), ends: ramp(t, tR + 1, tR + 1.6) });
+  }, D);
+}],
+
+/* ---------- steps ---------- */
+['steps', 'Three steps', (m, D) => {
+  const p = panel(0), t1 = m('one'), t2 = m('two'), t3 = m('three'), tS = m('sub'), tM = m('mean');
+  const SX = 800, SY = 620, SW = 1000, SH = 280;
+  const wash = mk('rect', { x: 0, y: 0, width: 0, height: 0, rx: 12, fill: SC.iqr, 'fill-opacity': .16, stroke: SC.iqr, 'stroke-width': 2 }, p); put(wash, { o: 0 });
+  const bars = orderedStrip(p, { x: SX, y: SY, values: KIDS, look: 'bar', w: SW, h: SH, unit: 'kg', dp: 0, o: 0 });
+  show(bars, .3, .6);
+  T(p, '7 children · weight (kg)', { x: 90, y: 250, size: 24, fill: SC.dim, anchor: 'start', weight: 700 });
+  const trk = stepTrack(p, { x: 800, y: 70, labels: ['main median', 'median below it', 'median above it', 'subtract'], gap: 290, r: 22, size: 20 });
+  const xs = i => SX + bars.slotX(i);
+  const qc1 = labelChip(p, 'Q1 = ' + fkg(QK.q1), { x: xs(1), y: 290, color: SC.quartile, size: 22, o: 0 });
+  const qc3 = labelChip(p, 'Q3 = ' + fkg(QK.q3), { x: xs(5), y: 290, color: SC.quartile, size: 22, o: 0 });
+  const dr1 = path(p, `M${r1(xs(1))} 312V${r1(SY + barTop(KIDS, 1, SH) - 40)}`, { stroke: SC.quartile, 'stroke-width': 2.5, 'stroke-dasharray': '6 5' }); put(dr1, { o: 0 });
+  const dr3 = path(p, `M${r1(xs(5))} 312V${r1(SY + barTop(KIDS, 5, SH) - 40)}`, { stroke: SC.quartile, 'stroke-width': 2.5, 'stroke-dasharray': '6 5' }); put(dr3, { o: 0 });
+  const bw = 32, hy = 684;
+  const lowB = path(p, bracketD(xs(0) - bw, xs(2) + bw, hy, -1, 10), { stroke: SC.quartile, 'stroke-width': 3.5 }); put(lowB, { o: 0 });
+  const upB = path(p, bracketD(xs(4) - bw, xs(6) + bw, hy, -1, 10), { stroke: SC.quartile, 'stroke-width': 3.5 }); put(upB, { o: 0 });
+  const lowT = T(p, 'below the median', { x: (xs(0) + xs(2)) / 2, y: 716, size: 22, fill: SC.quartile, anchor: 'middle', weight: 800, o: 0 });
+  const upT = T(p, 'above the median', { x: (xs(4) + xs(6)) / 2, y: 716, size: 22, fill: SC.quartile, anchor: 'middle', weight: 800, o: 0 });
+  const left = T(p, 'left out', { x: xs(3), y: 716, size: 20, fill: SC.median, anchor: 'middle', weight: 700, o: 0 });
+  const midT = say(p, `the middle half spans ${fkg(QK.iqr)}`, 800, 800, tM + .6, { size: 30, fill: SC.iqr, weight: 800 });
+  void midT;
+  const readAt = i => 3.8 + i * .8;
+  clockRun(t => {
+    const j = Math.max(0, Math.min(6, Math.floor((t - readAt(0)) / .8)));
+    bars.ranks(ramp(t, 9.8, 10.3)).median(ramp(t, t1 + 3.8, t1 + 4.4))
+      .lit([j], t < readAt(0) - .4 || t > readAt(7) ? 0 : bump(t, readAt(j) - .1, readAt(j) + .9), SC.sample)
+      .lit([1], ramp(t, t2 + 7.6, t2 + 8.1), SC.quartile).lit([5], ramp(t, t3 + 8.4, t3 + 8.9), '#4FA3A5')
+      .iqr(ramp(t, tS + 1.8, tS + 2.6));
+    trk.lit(0, hold(t, t1, t2)).lit(1, hold(t, t2, t3)).lit(2, hold(t, t3, tS)).lit(3, hold(t, tS, D + 1))
+      .done(t < t2 ? 0 : t < t3 ? 1 : t < tS ? 2 : t < tM ? 3 : 4);
+    fade(lowB, ramp(t, t2 + 1.2, t2 + 1.7)); fade(lowT, ramp(t, t2 + 1.2, t2 + 1.7));
+    fade(upB, ramp(t, t3 + 1.2, t3 + 1.7)); fade(upT, ramp(t, t3 + 1.2, t3 + 1.7));
+    fade(left, ramp(t, t3 + 6, t3 + 6.5));
+    fade(qc1, ramp(t, t2 + 7.6, t2 + 8.1)); fade(dr1, ramp(t, t2 + 7.6, t2 + 8.1));
+    fade(qc3, ramp(t, t3 + 8.4, t3 + 8.9)); fade(dr3, ramp(t, t3 + 8.4, t3 + 8.9));
+    qc1.lit(bump(t, tS + 2, tS + 3.4)); qc3.lit(bump(t, tS + .6, tS + 2));
+    const kw = ramp(t, tM + .2, tM + .9), wx = xs(1), wx3 = xs(5);
+    setA(wash, 'x', String(r1(wx - 40))); setA(wash, 'width', String(r1(wx3 - wx + 80))); setA(wash, 'y', '322'); setA(wash, 'height', String(SY - 322 + 8));
+    fade(wash, kw);
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0), x0 = 80, x1 = 560, px = v => x0 + v / 40 * (x1 - x0), Y = 480;
+  T(p, 'a data set, in order', { x: 320, y: 250, size: 26, fill: SC.dim, anchor: 'middle', weight: 700 });
+  path(p, `M${x0 - 10} ${Y}H${x1 + 10}`, { stroke: COL.chalk, 'stroke-width': 3 });
+  for (let v = 0; v <= 40; v += 10) { path(p, `M${px(v)} ${Y}v10`, { stroke: COL.chalk, 'stroke-width': 2.5 }); T(p, String(v), { x: px(v), y: Y + 36, size: 20, fill: SC.dim, anchor: 'middle', weight: 600 }); }
+  [[Q1C.q1, 'Q1'], [Q1C.q3, 'Q3']].forEach(([v, s]) => {
+    path(p, `M${px(v)} ${Y - 60}V${Y + 4}`, { stroke: SC.quartile, 'stroke-width': 4, 'stroke-dasharray': '8 5' });
+    T(p, `${s} = ${v}`, { x: px(v), y: Y - 72, size: 26, fill: SC.quartile, anchor: 'middle', weight: 800 });
+  });
+  path(p, bracketD(px(Q1C.q1), px(Q1C.q3), Y - 130), { stroke: SC.iqr, 'stroke-width': 4 });
+  T(p, 'IQR = ?', { x: px((Q1C.q1 + Q1C.q3) / 2), y: Y - 146, size: 30, fill: SC.iqr, anchor: 'middle', weight: 800 });
+}, { ask: done => { const iqr = Q1C.q3 - Q1C.q1;
+  return quiz(SIDE, [{
+    id: 'c-iqr', prompt: [`The first quartile of a data set is ${Q1C.q1} and the third quartile is ${Q1C.q3}. What is the interquartile range?`],
+    build: choice([[String(Q1C.q1 + Q1C.q3)], [String(iqr)], [String((Q1C.q1 + Q1C.q3) / 2)], [String(Q1C.q3)]], 1,
+      `Right. IQR = Q3 − Q1 = ${Q1C.q3} − ${Q1C.q1} = ${iqr}.`,
+      [`That adds them. The IQR subtracts: Q3 − Q1.`, null,
+        `That is the halfway point between Q1 and Q3, not the distance between them.`,
+        `${Q1C.q3} is Q3 alone. Subtract Q1 from it.`]),
+  }], done); } }],
+
+/* ---------- outlier ---------- */
+['outlier', 'One extreme child', (m, D) => {
+  const p = panel(0), tR = m('range'), tSm = m('same'), tW = m('why'), tU = m('use');
+  const SX = 800, SY = 620, SW = 1000, SH = 280;
+  const bars = orderedStrip(p, { x: SX, y: SY, values: KIDS, look: 'bar', w: SW, h: SH, unit: 'kg', dp: 0 });
+  T(p, '7 children · weight (kg)', { x: 90, y: 250, size: 24, fill: SC.dim, anchor: 'start', weight: 700 });
+  const xs = i => SX + bars.slotX(i);
+  const qc1 = labelChip(p, 'Q1 = ' + fkg(QKO.q1), { x: xs(1), y: 290, color: SC.quartile, size: 22 });
+  const qc3 = labelChip(p, 'Q3 = ' + fkg(QKO.q3), { x: xs(5), y: 290, color: SC.quartile, size: 22 });
+  const dr1 = path(p, 'M0 0', { stroke: SC.quartile, 'stroke-width': 2.5, 'stroke-dasharray': '6 5' });
+  const dr3 = path(p, 'M0 0', { stroke: SC.quartile, 'stroke-width': 2.5, 'stroke-dasharray': '6 5' });
+  const bw = 32, hy = 684;
+  const halves = G(p);
+  const lowB = path(halves, bracketD(xs(0) - bw, xs(2) + bw, hy, -1, 10), { stroke: SC.quartile, 'stroke-width': 3.5 });
+  const upB = path(halves, bracketD(xs(4) - bw, xs(6) + bw, hy, -1, 10), { stroke: SC.quartile, 'stroke-width': 3.5 });
+  T(halves, 'below the median', { x: (xs(0) + xs(2)) / 2, y: 716, size: 22, fill: SC.quartile, anchor: 'middle', weight: 800 });
+  T(halves, 'above the median', { x: (xs(4) + xs(6)) / 2, y: 716, size: 22, fill: SC.quartile, anchor: 'middle', weight: 800 });
+  const rc = labelChip(p, `${f(sRange(KIDS))} → ${fkg(sRange(KIDS_OUT))}`, { x: 1420, y: 104, color: SC.range, size: 22, o: 0 });
+  const ic = labelChip(p, `still ${fkg(QKO.iqr)}`, { x: 1420, y: 164, color: SC.iqr, size: 22, o: 0 });
+  const note = say(p, 'Q1 and Q3 are medians of the halves: far values do not move them', 800, 790, tW + 1, { size: 26, fill: SC.quartile });
+  hide(note, tU - .3, .3);
+  const u1 = labelChip(p, 'IQR: not distorted by outliers', { x: 520, y: 800, color: SC.iqr, size: 24, o: 0 });
+  const u2 = labelChip(p, 'range: pulled by every extreme', { x: 1100, y: 800, color: SC.range, size: 24, o: 0 });
+  show(u1, tU + .3, .4); show(u2, tU + 1.2, .4);
+  const ks = t => io(ramp(t, 2.6, 5.6));
+  clockRun(t => {
+    const k = ks(t), v6 = lerp(KIDS[6], BIG, k), vals = KIDS.map((v, i) => (i === 6 ? v6 : v));
+    bars.value(6, BIG, k).median(1).iqr(1).range(ramp(t, .4, 1))
+      .lit([6], ramp(k, .5, 1), SC.outlier).lit([1], bump(t, 12.2, 14.6), SC.quartile).lit([5], bump(t, 14.4, 16.9), '#4FA3A5');
+    setD(dr1, `M${r1(xs(1))} 312V${r1(SY + barTop(vals, 1, SH) - 40)}`);
+    setD(dr3, `M${r1(xs(5))} 312V${r1(SY + barTop(vals, 5, SH) - 40)}`);
+    qc1.lit(bump(t, 12.3, 14.5)); qc3.lit(bump(t, 14.5, 16.9));
+    fade(rc, ramp(t, tR + .2, tR + .7)); fade(ic, ramp(t, 17.3, 17.8));
+    rc.lit(bump(t, tR + .6, tR + 3)); ic.lit(bump(t, 17.6, 20));
+    const hk = bump(t, tW + .2, tW + 6);
+    setA(lowB, 'stroke-width', String(r1(3.5 + 3 * hk))); setA(upB, 'stroke-width', String(r1(3.5 + 3 * hk)));
+    u1.tick(ramp(t, tU + 2, tU + 2.4)); u2.cross(ramp(t, tU + 2.6, tU + 3));
+    void tSm;
+  }, D);
+}],
+
+/* ---------- tumour ---------- */
+['tumour', 'Twenty tumours', (m, D) => {
+  const p = panel(0), tRg = m('range'), tMd = m('med'), tQ1 = m('q1'), tQ3 = m('q3'), tI = m('iqr'), tSm = m('small');
+  const SX = 800, SY = 470, SW = 1480;
+  T(p, 'Diameter of breast sarcoma (cm), 20 women, in order', { x: 800, y: 110, size: 28, anchor: 'middle', weight: 800 });
+  const strip = orderedStrip(p, { x: SX, y: SY, values: TUM, look: 'card', w: SW, size: 58, unit: 'cm', method: 'positions' });
+  const xs = i => SX + strip.slotX(i);
+  const tags = [[I1, P1, 'Q1', tQ1], [I3, P3, 'Q3', tQ3]].map(([i, pos, name, t0]) => {
+    const g = G(p, { o: 0 });
+    T(g, `${name === 'Q1' ? '(20 + 1) ÷ 4' : '3 × (20 + 1) ÷ 4'} = ${f(pos)} → ${ORD(i + 1)}`, { x: xs(i), y: 336, size: 19, fill: SC.dim, anchor: 'middle', weight: 700 });
+    labelChip(g, `${name} = ${ORD(i + 1)} value = ${fcm(TUM[i])}`, { x: xs(i), y: 372, color: SC.quartile, size: 21 });
+    path(g, `M${r1(xs(i))} 392V430`, { stroke: SC.quartile, 'stroke-width': 2.5, 'stroke-dasharray': '6 5' });
+    return { g, t0 };
+  });
+  const iqrB = path(p, 'M0 0', { stroke: SC.iqr, 'stroke-width': 4.5 });
+  const iqrT = T(p, `IQR = ${f(QP.q3)} − ${f(QP.q1)} = ${fcm(QP.iqr)}`, { x: (xs(I1) + xs(I3)) / 2, y: 276, size: 27, fill: SC.iqr, anchor: 'middle', weight: 800, o: 0 });
+  // range against IQR, to scale
+  const U = 80, LX = 300, cmp = G(p, { o: 0 });
+  const rBar = mk('rect', { x: LX, y: 650, width: 0, height: 40, rx: 6, fill: SC.range, 'fill-opacity': .8 }, cmp);
+  const iBar = mk('rect', { x: LX, y: 712, width: 0, height: 40, rx: 6, fill: SC.iqr, 'fill-opacity': .9 }, cmp);
+  T(cmp, 'range', { x: LX - 20, y: 679, size: 24, fill: SC.range, anchor: 'end', weight: 800 });
+  T(cmp, 'IQR', { x: LX - 20, y: 741, size: 24, fill: SC.iqr, anchor: 'end', weight: 800 });
+  const rT = T(cmp, fcm(sRange(TUM)), { x: 0, y: 679, size: 24, fill: SC.range, anchor: 'start', weight: 800, o: 0 });
+  const iT = T(cmp, fcm(QP.iqr) + ': the middle half', { x: 0, y: 741, size: 24, fill: SC.iqr, anchor: 'start', weight: 800, o: 0 });
+  path(cmp, `M${LX} 780H${LX + 13 * U}`, { stroke: COL.chalk, 'stroke-width': 2.5 });
+  for (let v = 0; v <= 13; v++) path(cmp, `M${LX + v * U} 780v${v % 5 ? 8 : 14}`, { stroke: COL.chalk, 'stroke-width': 2 });
+  [0, 5, 10].forEach(v => T(cmp, v + ' cm', { x: LX + v * U, y: 816, size: 19, fill: SC.dim, anchor: 'middle', weight: 600 }));
+  clockRun(t => {
+    strip.ranks(ramp(t, 1.5, 2.2)).range(ramp(t, tRg + .3, tRg + .9)).lit([0, NT - 1], ramp(t, tRg + .2, tRg + .7), SC.range)
+      .median(ramp(t, tMd + 2.5, tMd + 3.1))
+      .lit([I1], ramp(t, tQ1 + .3, tQ1 + .8), SC.quartile).lit([I3], ramp(t, tQ3 + .3, tQ3 + .8), '#4FA3A5');
+    tags.forEach(({ g, t0 }) => fade(g, ramp(t, t0 + .3, t0 + .8)));
+    setD(iqrB, growBracket(xs(I1), xs(I3), 290, ramp(t, tI + .2, tI + 1.2))); fade(iqrT, ramp(t, tI + .8, tI + 1.3));
+    fade(cmp, ramp(t, tSm, tSm + .4));
+    const kr = out(ramp(t, tSm + .2, tSm + 1.4)), ki = out(ramp(t, tSm + 3, tSm + 4.2));
+    setA(rBar, 'width', String(r1(sRange(TUM) * U * kr))); setA(iBar, 'width', String(r1(QP.iqr * U * ki)));
+    pose(rT, LX + sRange(TUM) * U * kr + 16, 679, ramp(kr, .7, 1)); pose(iT, LX + QP.iqr * U * ki + 16, 741, ramp(ki, .7, 1));
+  }, D);
+}],
+
+/* ---------- methods ---------- */
+['methods', 'Two methods', (m, D) => {
+  const p = panel(0), tH = m('halves'), tP = m('pos'), tB = m('both'), tR = m('rule');
+  const SX = 800, SY = 250, SW = 1480;
+  const strip = orderedStrip(p, { x: SX, y: SY, values: TUM, look: 'card', w: SW, size: 54, unit: 'cm', method: 'halves' });
+  const xs = i => SX + strip.slotX(i);
+  const hw = say(p, 'an even count: more than one accepted way', 800, 400, 1.3, { size: 28, fill: SC.sample, weight: 800 });
+  hide(hw, tH - .2, .3);
+  const posG = G(p, { o: 0 });
+  [[I1, 'Q1'], [I3, 'Q3']].forEach(([i, name]) => labelChip(posG, `${name}: ${ORD(i + 1)} value = ${f(TUM[i])}`, { x: xs(i), y: 140, color: SC.sample, size: 21 }));
+  path(posG, bracketD(xs(I1), xs(I3), 82), { stroke: SC.sample, 'stroke-width': 4.5 });
+  T(posG, `IQR = ${f(QP.q3)} − ${f(QP.q1)} = ${f(QP.iqr)}`, { x: (xs(I1) + xs(I3)) / 2, y: 66, size: 26, fill: SC.sample, anchor: 'middle', weight: 800 });
+  const tab = dataTable(p, { x: 760, y: 530, rowH: 52, headH: 50, size: 22,
+    cols: [{ title: 'Method', w: 440, align: 'start' }, { title: 'Q1', w: 130, color: SC.quartile }, { title: 'Q3', w: 130, color: SC.quartile }, { title: 'IQR', w: 130, color: SC.iqr }],
+    rows: [['halves: the median of each half', QH.q1, QH.q3, QH.iqr], ['positions: (n + 1) ÷ 4, rounded', QP.q1, QP.q3, QP.iqr]] });
+  const [, ry1] = tab.pt(1, 0);
+  const lec = labelChip(p, 'the lecture', { x: 760 + tab.w / 2 + 90, y: ry1, color: SC.sample, size: 22, o: 0 });
+  const tabG = G(p, { o: 0 }); void tabG;
+  // the seven children: both methods agree
+  const mini = orderedStrip(p, { x: 470, y: 770, values: KIDS, look: 'card', w: 560, size: 46, unit: 'kg', o: 0 });
+  const agree = QK.q1 === QKP.q1 && QK.q3 === QKP.q3;
+  const mT = T(p, `n = ${KIDS.length}: ${agree ? 'both give' : 'they differ:'} Q1 = ${f(QK.q1)}, Q3 = ${f(QK.q3)}`, { x: 470, y: 862, size: 23, fill: SC.quartile, anchor: 'middle', weight: 800, o: 0 });
+  const rule = labelChip(p, 'say which method you used', { x: 1180, y: 770, color: SC.sample, size: 28, o: 0 });
+  clockRun(t => {
+    const kh = ramp(t, tH + 1, tH + 1.6) * (1 - ramp(t, tP - .3, tP + .1));
+    strip.halves(kh).quartiles(ramp(t, tH + 3, tH + 3.6) * (1 - ramp(t, tP - .3, tP + .1))).iqr(ramp(t, tH + 10.3, tH + 10.9) * (1 - ramp(t, tP - .3, tP + .1)))
+      .lit([4, 5, NT - 6, NT - 5], ramp(t, tH + 3, tH + 3.6) * (1 - ramp(t, tP - .3, tP + .1)), SC.quartile)
+      .lit([I1, I3], ramp(t, tP + .4, tP + .9), SC.sample);
+    fade(posG, ramp(t, tP + .5, tP + 1));
+    tab.rows(lerp(0, .5, ramp(t, tH + 3.6, tH + 4.2)) + lerp(0, .5, ramp(t, tP + 1.2, tP + 1.8)));
+    tab.hiRow(0, hold(t, tH + 3.6, tP, .4), SC.quartile).hiRow(1, ramp(t, tP + 1.2, tP + 1.7));
+    fade(lec, ramp(t, tP + 2, tP + 2.5));
+    fade(mini, ramp(t, tB + 3.6, tB + 4.1)); mini.lit([1, 5], ramp(t, tB + 4.4, tB + 4.9), SC.quartile); fade(mT, ramp(t, tB + 4.4, tB + 4.9));
+    fade(rule, ramp(t, tR + .2, tR + .7)); rule.lit(bump(t, tR + .8, tR + 2.6));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  const qs = qStrip(p, { x: 325, y: 470, w: 880, n: 28, s: .66, size: 36, pct: false });
+  qs.pose({ quart: [1, 1, 1, 1] });
+  T(p, 'the data, in order, cut at the quartiles', { x: 320, y: 300, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(p, '? % between Q1 and Q3', { x: 320, y: 620, size: 28, fill: SC.iqr, anchor: 'middle', weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+    id: 'c-half', prompt: ['What share of the observations lies between the first quartile and the third quartile?'],
+    build: choice([['25 %'], ['50 %'], ['75 %'], ['100 %']], 1,
+      'Right. Q1 and Q3 cut off the lowest 25 % and the highest 25 %: the middle 50 % is left between them.',
+      ['That is one quarter: two quarters lie between Q1 and Q3.', null,
+        'That is everything up to Q3, from the minimum.',
+        'That is the whole data set, from the minimum to the maximum: the range.']),
+  }], done) }],
+
+/* ---------- growth ---------- */
+['growth', 'Growth charts', (m, D) => {
+  const p = panel(0), tB = m('bands'), tIn = m('inside'), tO = m('outside'), tX = m('box');
+  clinicWall(p, { x: 800, y: 450, chart: null, scale: false, poster: false, ruler: true });
+  const GX = 690, GY = 400, GS = .95;
+  const gc = growthChart(p, { x: GX, y: GY, s: GS });
+  const at = (a, w) => [GX + gcX(a) * GS, GY + gcY(w) * GS];
+  const inA = 12, inW = gc.weightAt(inA, 50) + .25, outA = 18, outW = gc.weightAt(outA, 75) + 1.8;
+  const [ix, iy] = at(inA, inW), [ox, oy] = at(outA, outW);
+  const od = G(p, { x: ox, y: oy, o: 0 });
+  mk('circle', { r: 11, fill: SC.confounder, stroke: '#33445c', 'stroke-width': 3 }, od);
+  mk('circle', { r: 19, fill: 'none', stroke: SC.confounder, 'stroke-width': 3 }, od);
+  const inT = labelChip(p, 'typical: in the middle half', { x: ix + 90, y: iy + 110, color: SC.iqr, size: 20, o: 0 });
+  const outT = labelChip(p, 'look closer', { x: ox - 120, y: oy - 34, color: SC.confounder, size: 20, o: 0 });
+  const bx = G(p, { o: 0 });
+  graphIcon(bx, 'box', { x: 1262, y: 380, w: 180, h: 120 });
+  T(bx, 'the same box:', { x: 1262, y: 480, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(bx, 'the box plot', { x: 1262, y: 512, size: 24, fill: SC.iqr, anchor: 'middle', weight: 800 });
+  T(bx, 'chapter nine', { x: 1262, y: 542, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  const said = say(p, '"mainly used in growth charts" (the lecture)', 690, 790, tB + .4, { size: 26, fill: SC.dim });
+  void said;
+  clockRun(t => {
+    gc.curves(ramp(t, tB + 4.5, tB + 8)).labels(ramp(t, tB + 7.5, tB + 8.2)).band(ramp(t, tB + 8.4, tB + 9.6));
+    gc.dot(inA, inW, ramp(t, tIn + .6, tIn + 1.1));
+    fade(inT, ramp(t, tIn + 1.2, tIn + 1.7));
+    fade(od, ramp(t, tO + .6, tO + 1.1) * (1 - .4 * bump(t, tO + 1.1, tO + 2.3)));
+    fade(outT, ramp(t, tO + 1.4, tO + 1.9));
+    fade(bx, ramp(t, tX + .3, tX + .9));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'The interquartile range', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const qs = qStrip(p, { x: 760, y: 340, w: 1100, n: 32 });
+  const CARDS = ['find the main median', 'median of the values below it → Q1', 'median of the values above it → Q3'];
+  const cards = CARDS.map((s, i) => noteCard(p, { x: 290 + i * 510, y: 610, w: 470, title: s, num: i + 1, color: SC.quartile, size: 22, o: 0 }));
+  const c3 = labelChip(p, 'not distorted by outliers', { x: 500, y: 760, color: SC.iqr, size: 24, o: 0 });
+  const c4 = labelChip(p, 'even count: say which method', { x: 1060, y: 760, color: SC.sample, size: 24, o: 0 });
+  const nx = labelChip(p, 'next: tables', { x: 1400, y: 850, color: SC.tables, size: 20, o: 0 });
+  show(c3, t3 + .3, .4); show(c4, t4 + .3, .4); show(nx, t4 + 2.4, .4);
+  clockRun(t => {
+    qs.pose({ dots: ramp(t, .2, 1), q: [ramp(t, 1.2, 1.6), ramp(t, 1.2, 1.6), ramp(t, 1.2, 1.6)], iqr: ramp(t, 1.6, 2.6), mid: ramp(t, 2.6, 3.4),
+      range: ramp(t, t3 + .5, t3 + 1.1), out: io(ramp(t, t3 + 1.2, t3 + 2.6)) });
+    cards.forEach((c, i) => { fade(c, ramp(t, t2 + .2 + i * 1.6, t2 + .6 + i * 1.6)); c.glow(hold(t, t2 + .2 + i * 1.6, t2 + 1.8 + i * 1.6)); });
+    c3.tick(ramp(t, t3 + 2.6, t3 + 3));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, fn) => { const g = G(p, { o: 0 }); fn(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  const kidBars = (g, extra) => { const b = orderedStrip(g, { x: 1270, y: 560, values: extra || KIDS, look: 'bar', w: 480, h: 260, dp: 0 }); T(g, 'weight (kg)', { x: 1270, y: 170, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 }); return b; };
+  at('mean', g => {
+    frame(g);
+    dotPlot(g, { x: 1250, y: 470, values: MEAN_DOTS, min: 0, max: 32, step: 8, w: 440, r: 12 }).outlier(MEAN_DOTS.length - 1, 1);
+    cap(g, 'one extreme value');
+  });
+  at('med', g => { frame(g); kidBars(g).ranks(1); cap(g, 'seven children, in order'); });
+  at('q3', g => { frame(g); kidBars(g).ranks(1).median(1).halves(1); cap(g, 'the 75th percentile is Q3'); });
+  at('iqr', g => { frame(g); kidBars(g).ranks(1).median(1).halves(1); cap(g, 'Q3 − Q1'); });
+  at('blank', g => {
+    frame(g);
+    orderedStrip(g, { x: 1270, y: 560, values: NINE, look: 'bar', w: 500, h: 250, dp: 0 }).median(1).halves(1);
+    cap(g, 'nine values: halves method');
+  });
+  at('share', g => {
+    frame(g);
+    qStrip(g, { x: 1270, y: 460, w: 480, n: 16, size: 26, pct: false }).pose({ quart: [1, 1, 1, 1] });
+    cap(g, 'between Q1 and Q3');
+  });
+  at('out', g => { frame(g); kidBars(g, KIDS_OUT).median(1).lit([6], 1, SC.outlier); cap(g, `37 kg became ${BIG} kg`); });
+  at('sort', g => {
+    frame(g);
+    qStrip(g, { x: 1270, y: 520, w: 480, n: 16, size: 26, pct: false, iqrText: 'one?', rangeText: 'the other?' }).pose({ q: [1, 0, 1], iqr: 1, range: 1, mid: 1 });
+    cap(g, 'two measures of spread');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('mean');
+}, { ask: done => {
+  const OPTS = [QK.q1, QK.q2, QK.iqr, QK.q3].map(v => [String(v)]);   // the slide's options 10, 23, 24, 34
+  const mean0 = sMean(KIDS), mean1 = sMean(KIDS_OUT);
+  return quiz(PRACTICE, [
+  { id: 'p-mean', prompt: ['Which measure of central tendency is most affected by extreme values?'],
+    build: withPic('mean', choice([['the arithmetic mean'], ['the median'], ['the mode'], ['the range']], 0,
+      'Right. Every value enters the mean, so one extreme value pulls it towards itself.',
+      [null, 'The median only looks at the middle of the ordered data: extremes barely move it.',
+        'The mode is the most frequent value: one extreme value does not change it.',
+        'The range is affected too, but it is a measure of spread, not of central tendency.'])) },
+  { id: 'p-med', prompt: [`Seven children weigh ${KIDS.join(', ')} kg. The weight at the 50th percentile is?`],
+    build: withPic('med', choice(OPTS, 1,
+      `Right. The 50th percentile is the median: the 4th of 7 ordered values, ${fkg(QK.q2)}.`,
+      [`${QK.q1} is the 25th percentile (Q1).`, null, `${QK.iqr} is the IQR, a spread, not a value in the data.`, `${QK.q3} is the 75th percentile (Q3).`])) },
+  { id: 'p-q3', prompt: [`The same seven children (${KIDS.join(', ')} kg). The weight at the 75th percentile is?`],
+    build: withPic('q3', choice(OPTS, 3,
+      `Right. Q3 is the median of the values above the main median (${KIDS.slice(4).join(', ')}): ${fkg(QK.q3)}.`,
+      [`${QK.q1} is Q1, the 25th percentile.`, `${QK.q2} is the median, the 50th percentile.`, `${QK.iqr} is the IQR, not a percentile.`, null])) },
+  { id: 'p-iqr', prompt: [`The same seven children (${KIDS.join(', ')} kg). The interquartile range is?`],
+    build: withPic('iqr', choice(OPTS, 2,
+      `Right. IQR = Q3 − Q1 = ${QK.q3} − ${QK.q1} = ${fkg(QK.iqr)}.`,
+      [`${QK.q1} is Q1 alone. Subtract it from Q3.`, `${QK.q2} is the median, not a spread.`, null, `${QK.q3} is Q3 alone. Subtract Q1 from it.`])) },
+  { id: 'p-blank', prompt: [`Nine values in order: ${NINE.join(', ')}. Use the halves method.`],
+    build: withPic('blank', blanks([
+      { parts: ['Q1 = ', { box: String(Q9.q1) }], why: `Lower half ${NINE.slice(0, 4).join(', ')}: median (${NINE[1]} + ${NINE[2]}) ÷ 2 = ${Q9.q1}.`, hint: 'Leave out the median, then take the median of the lower four.' },
+      { parts: ['Q3 = ', { box: String(Q9.q3) }], why: `Upper half ${NINE.slice(5).join(', ')}: median (${NINE[6]} + ${NINE[7]}) ÷ 2 = ${Q9.q3}.`, hint: 'The median of the upper four values.' },
+      { parts: ['IQR = ', { box: String(Q9.iqr) }], why: `${Q9.q3} − ${Q9.q1} = ${Q9.iqr}.`, hint: 'Q3 − Q1.' },
+    ])) },
+  { id: 'p-share', prompt: ['The interquartile range spans which part of the ordered data?'],
+    build: withPic('share', choice([['the lowest 25 %'], ['the middle 50 %'], ['the top 75 %'], ['all of it']], 1,
+      'Right. From Q1 (25th percentile) to Q3 (75th percentile): the middle 50 %.',
+      ['That is below Q1 only.', null, 'That is everything above Q1, up to the maximum.', 'All of it, minimum to maximum, is the range.'])) },
+  { id: 'p-out', prompt: [`The heaviest child's weight changes from 37 kg to ${BIG} kg. Which statistic stays the same?`],
+    build: withPic('out', choice([['the range'], ['the mean'], ['the interquartile range'], ['the maximum']], 2,
+      `Right. Q1 and Q3 stay ${QKO.q1} and ${QKO.q3}: the IQR is still ${fkg(QKO.iqr)}.`,
+      [`The range jumps from ${sRange(KIDS)} to ${fkg(sRange(KIDS_OUT))}.`, `The mean rises from ${sFmt(mean0, 1)} to ${sFmt(mean1, 1)} kg.`, null, `The maximum is now ${fkg(BIG)}.`])) },
+  { id: 'p-sort', prompt: ['IQR or range?'],
+    build: withPic('sort', grid([
+      { parts: ['Q3 − Q1'], ans: ['i'], why: 'the middle half' },
+      { parts: ['max − min'], ans: ['r'], why: 'end to end' },
+      { parts: ['ignores extreme values'], ans: ['i'], why: 'medians of halves' },
+      { parts: ['pulled by one outlier'], ans: ['r'], why: 'uses the ends' },
+    ], [['i', 'IQR', SC.iqr, 'I'], ['r', 'range', SC.range, 'R']], { multi: false, text: true })) },
+  ], done, 'Chapter practice'); } }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

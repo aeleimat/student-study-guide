@@ -1,0 +1,23 @@
+[
+ {
+  "folder": "chapter-09/lesson-01",
+  "title": "Pie charts, cartograms, scatter diagrams and bar charts",
+  "start": 1,
+  "end": 12,
+  "unit": "Chapter 9: Data Summarization Using Graphs"
+ },
+ {
+  "folder": "chapter-09/lesson-02",
+  "title": "Histograms, frequency polygons and smooth curves",
+  "start": 13,
+  "end": 17,
+  "unit": "Chapter 9: Data Summarization Using Graphs"
+ },
+ {
+  "folder": "chapter-09/lesson-03",
+  "title": "Exploratory graphs and choosing a graph",
+  "start": 18,
+  "end": 28,
+  "unit": "Chapter 9: Data Summarization Using Graphs"
+ }
+]

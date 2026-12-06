@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 12, Lesson 1: Bias: Selection and Information Bias — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 12 (Bias and Judgment of Association), lesson 1: a clinic scale that always reads 2 kg heavy,
+// then two targets (bias against random error); the bias tree (the chapter's thread: selection, information,
+// confounding next lesson); selection bias: a corner sample of a 48-token population (7 of 9 against 12 of 48) and two
+// groups unlike in age; check 1; information bias and the 2 × 2 table, one dot per person, 21 dots put in the wrong row;
+// the five sources on a rail; the numbers (true 30 % vs 15 %, recall 30 of 79 vs 15 of 121, nondifferential 30 % vs
+// 17.5 %), all computed from the cell counts; check 2; the three controls; the tree filled; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-12/lesson-01.md.
+const CHAPTER = { number: 1201, label: '12, lesson 1', title: 'Bias: Selection and Information Bias', minutes: 7, language: 'en', lead: false, next: '../lesson-02/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+const r3 = v => Math.round(v * 1000) / 1000;
+function pose(e, x, y, o, s) {
+  const c = st(e), X1 = r1(x), Y1 = r1(y), O = o == null ? c.o : r3(clamp01(o)), S1 = s == null ? c.s : r3(s);
+  if (c.x !== X1 || c.y !== Y1 || c.o !== O || c.s !== S1) put(e, { x: X1, y: Y1, o: O, s: S1 });
+  return e;
+}
+function fade(e, o) { const O = r3(clamp01(o)); if (st(e).o !== O) put(e, { o: O }); return e; }
+function setAt(e, k, v) { const key = '_a_' + k; if (e[key] !== v) { e.setAttribute(k, v); e[key] = v; } return e; }
+function setTx(e, s) { if (e._tx !== s) { e.textContent = s; e._tx = s; } return e; }
+function popAt(c, x, y, t, t0, t1 = 1e9) { const k = ramp(t, t0, t0 + .3); pose(c, x, y - 14 * (1 - out(k)), k * (1 - ramp(t, t1 - .4, t1))); return c; }
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+const txt = (p, str, x, y, o = {}) => T(p, str, { x, y, size: 26, anchor: 'middle', weight: 700, ...o });
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626', dash } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw, ...(dash ? { 'stroke-dasharray': dash } : {}) }, g);
+function arrowAB(p, [x1, y1], [x2, y2], { color = COL.chalk, w = 5, head = 16, o = 1, dash } = {}) {
+  const g = G(p, { o }), L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  path(g, `M${x1} ${y1}L${(x2 - ux * head * .8).toFixed(1)} ${(y2 - uy * head * .8).toFixed(1)}`, { stroke: color, 'stroke-width': w, ...(dash ? { 'stroke-dasharray': dash } : {}) });
+  path(g, `M${(x2 - ux * head - uy * head * .65).toFixed(1)} ${(y2 - uy * head + ux * head * .65).toFixed(1)}L${x2} ${y2}L${(x2 - ux * head + uy * head * .65).toFixed(1)} ${(y2 - uy * head - ux * head * .65).toFixed(1)}Z`, { fill: color });
+  return g;
+}
+const chipAt = (p, text, x, y, color = SC.cream, size = 22) => labelChip(p, text, { x, y, color, size, o: 0 });
+// a value that moves through keyframes [[t, v] …], each move eased over dur from the value before it
+function keyed(t, K, dur = 1) { let v = K[0][1]; for (let i = 1; i < K.length; i++) v = lerp(v, K[i][1], io(ramp(t, K[i][0], K[i][0] + dur))); return v; }
+const tok = (p, x, y, h, color = SC.data, prop) => personToken(p, { x, y, h, color, prop });
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+// the clinic scale: five patients' true weights; the scale adds the same 2 kg to each
+const WEIGHTS = [70, 58, 84, 63, 76], OFFSET = 2, READS = WEIGHTS.map(w => w + OFFSET);
+const T_ON = WEIGHTS.map((_, i) => 4.4 + 1.5 * i);       // each patient is on the scale from T_ON[i]
+// selection: a 6 × 8 population, 12 gold; the sample is the 3 × 3 corner at the bottom left
+const POP_N = 48, POP_COLS = 8;
+const GOLD = [3, 13, 22, 38, 47, 24, 25, 32, 34, 40, 41, 42];
+const CORNER = [24, 25, 26, 32, 33, 34, 40, 41, 42];
+const CORNER_GOLD = CORNER.filter(i => GOLD.includes(i));
+const pctOf = (a, b) => a / b * 100;
+const PCT_POP = pctOf(GOLD.length, POP_N), PCT_SAM = pctOf(CORNER_GOLD.length, CORNER.length);
+// two groups that differ in age before any treatment
+const AGE_T = [24, 31, 27, 35, 29, 22], AGE_U = [68, 74, 71, 65, 79, 70];
+// the 2 × 2 table, people: rows exposed / not exposed, columns diseased / healthy
+const TRUE = [[30, 70], [15, 85]];
+const FORGET = .3, MOVED = Math.round(TRUE[0][1] * FORGET);               // healthy exposed who forget: 21
+const REP = [[TRUE[0][0], TRUE[0][1] - MOVED], [TRUE[1][0], TRUE[1][1] + MOVED]];
+const ND_SHARE = .2, ND_D = Math.round(TRUE[0][0] * ND_SHARE), ND_H = Math.round(TRUE[0][1] * ND_SHARE);   // the same error in both columns
+const ND = [[TRUE[0][0] - ND_D, TRUE[0][1] - ND_H], [TRUE[1][0] + ND_D, TRUE[1][1] + ND_H]];
+const tot = row => row[0] + row[1];
+const risk = row => pctOf(row[0], tot(row));
+const ratio = m => risk(m[0]) / risk(m[1]);
+const RR_TRUE = ratio(TRUE), RR_REP = ratio(REP), RR_ND = ratio(ND);      // 2.0, 3.06, 1.71
+const pc = (v, dp = 0) => sFmt(v, dp) + ' %';
+const RISK_ANS = Math.round(risk(REP[0]));                                // 38
+
+/* ---------- page-local pieces ---------- */
+// a floor scale: platform on the floor line (origin), a column and a dial; .read(v, truth) needle and the true mark
+function floorScale(p, { x, y, max = 120 }) {
+  const g = G(p, { x, y }), A = v => (-130 + v / max * 260) * Math.PI / 180;
+  mk('rect', { x: -160, y: -28, width: 320, height: 28, rx: 9, fill: SC.metal, stroke: '#3c475a', 'stroke-width': 3 }, g);
+  mk('rect', { x: 120, y: -300, width: 24, height: 274, fill: '#5d6b82' }, g);
+  const dg = G(g, { x: 132, y: -370 });
+  mk('circle', { r: 84, fill: SC.paper, stroke: SC.metal, 'stroke-width': 10 }, dg);
+  let d = ''; for (let v = 0; v <= max; v += 5) { const a = A(v), r2 = v % 20 ? 68 : 60; d += `M${(74 * Math.sin(a)).toFixed(1)} ${(-74 * Math.cos(a)).toFixed(1)}L${(r2 * Math.sin(a)).toFixed(1)} ${(-r2 * Math.cos(a)).toFixed(1)}`; }
+  path(dg, d, { stroke: SC.board, 'stroke-width': 2.5 });
+  [0, 40, 80, 120].forEach(v => { const a = A(v); T(dg, String(v), { x: r1(44 * Math.sin(a)), y: r1(-44 * Math.cos(a) + 7), size: 18, fill: SC.board, anchor: 'middle', weight: 800 }); });
+  const tm = G(dg); path(tm, 'M0 -84L-17 -116H17Z', { fill: SC.good, stroke: SC.board, 'stroke-width': 2.5 });
+  const tl = T(dg, 'true', { size: 22, fill: SC.good, anchor: 'middle', weight: 800 });
+  const nd = G(dg); path(nd, 'M-5 10L0 -70L5 10Z', { fill: SC.outlier }); mk('circle', { r: 8, fill: SC.board }, dg);
+  const scr = G(g, { x: 132, y: -250 }); mk('rect', { x: -58, y: -22, width: 116, height: 40, rx: 8, fill: '#1d2b42', stroke: SC.metal, 'stroke-width': 3 }, scr);
+  const rd = T(scr, '', { y: 9, size: 24, fill: SC.continuous, anchor: 'middle', weight: 800 });
+  return Object.assign(g, {
+    read(v, truth, k = 1) {
+      const vv = r1(v), tt = r1(truth);
+      if (nd._v !== vv) { put(nd, { r: r1(-130 + vv / max * 260) }); nd._v = vv; }
+      if (tm._v !== tt) { put(tm, { r: r1(-130 + tt / max * 260) }); tm._v = tt; }
+      if (tl._v !== tt) { const a = A(tt); put(tl, { x: r1(146 * Math.sin(a)), y: r1(-146 * Math.cos(a) + 7) }); tl._v = tt; }
+      fade(tm, k); fade(tl, k); setTx(rd, vv > 0 ? sFmt(Math.round(vv)) + ' kg' : '0 kg');
+      return g;
+    },
+  });
+}
+// a speech bubble (tail down-left or down-right) with one line of text
+function speech(p, { x, y, w = 260, h = 70, text = '', size = 22, tail = -1, color = SC.cream, o = 0 }) {
+  const g = G(p, { x, y, o }), tx = tail * w * .25;
+  path(g, `M${-w / 2 + 18} ${-h / 2}H${w / 2 - 18}Q${w / 2} ${-h / 2} ${w / 2} ${-h / 2 + 18}V${h / 2 - 18}Q${w / 2} ${h / 2} ${w / 2 - 18} ${h / 2}H${tx + 16}L${tx + tail * 26} ${h / 2 + 30}L${tx - 12} ${h / 2}H${-w / 2 + 18}Q${-w / 2} ${h / 2} ${-w / 2} ${h / 2 - 18}V${-h / 2 + 18}Q${-w / 2} ${-h / 2} ${-w / 2 + 18} ${-h / 2}Z`, { fill: SC.card, stroke: color, 'stroke-width': 3 });
+  T(g, text, { y: size * .36, size, fill: color, anchor: 'middle', weight: 800 });
+  return g;
+}
+// a thought bubble: a cloud ellipse and two small circles toward (tx, ty)
+function thought(p, { x, y, rx = 180, ry = 110, tx, ty, color = SC.cream, o = 0 }) {
+  const g = G(p, { x, y, o });
+  mk('ellipse', { rx, ry, fill: SC.card, stroke: color, 'stroke-width': 3 }, g);
+  const dx = tx - x, dy = ty - y;
+  [[.62, 16], [.8, 10]].forEach(([f, r]) => mk('circle', { cx: r1(dx * f), cy: r1(dy * f), r, fill: SC.card, stroke: color, 'stroke-width': 3 }, g));
+  return g;
+}
+// a blindfold band across a token's head (token height h, centred at x, y)
+function blindfold(p, x, y, h) { return mk('rect', { x: r1(x - h * .23), y: r1(y - h * .33), width: r1(h * .46), height: r1(h * .09), rx: 4, fill: '#1d2b42', stroke: SC.ink, 'stroke-width': 2 }, p); }
+// the 2 × 2 grid with one dot per person: rows exposed / not exposed, columns diseased / healthy
+const G2 = { cx: [770, 1210], top: [370, 570], w: 420, h: 180, cols: 17, sp: 19 };
+const slot = (r, c, j) => [G2.cx[c] - G2.w / 2 + 26 + (j % G2.cols) * G2.sp, G2.top[r] + 26 + Math.floor(j / G2.cols) * G2.sp];
+// the ratio line: how many times more likely (1 … 4)
+function ratioLine(p, { x, y, w = 600, o = 1 }) {
+  const g = G(p, { x, y, o }), px = v => -w / 2 + (v - 1) / 3 * w;
+  path(g, `M${-w / 2 - 10} 0H${w / 2 + 10}`, { stroke: COL.chalk, 'stroke-width': 4 });
+  [1, 2, 3, 4].forEach(v => { path(g, `M${px(v)} -8V8`, { stroke: COL.chalk, 'stroke-width': 3 }); T(g, '×' + v, { x: px(v), y: 36, size: 21, fill: SC.dim, anchor: 'middle', weight: 700 }); });
+  return Object.assign(g, { px });
+}
+// a three-node tree with question marks (practice picture)
+function mysteryTree(p, x, y) {
+  return flowDiagram(p, { x, y, s: .8, nodes: [
+    { id: 'b', label: 'Bias', x: 0, y: -120, w: 260, h: 70, color: SC.cream },
+    { id: 'a1', label: '?', x: -230, y: 40, w: 150, h: 70, color: SC.selection },
+    { id: 'a2', label: '?', x: 0, y: 40, w: 150, h: 70, color: SC.information },
+    { id: 'a3', label: '?', x: 230, y: 40, w: 150, h: 70, color: SC.confounding },
+  ], edges: [['b', 'a1'], ['b', 'a2'], ['b', 'a3']] });
+}
+// the kit draws "average" and "bias" on the rings and darts: hide them and put the same words outside the target, with a leader
+function relabelTarget(parent, tgt, cx, cy, avgAt, biasAt) {
+  tgt.querySelectorAll('text').forEach(e => { if (e.textContent === 'average' || e.textContent === 'bias') e.setAttribute('display', 'none'); });
+  const mx = cx + sMean(tgt.hits.map(h => h[0])), my = cy + sMean(tgt.hits.map(h => h[1]));
+  const a = G(parent, { o: 0 }), b = G(parent, { o: 0 });
+  path(a, `M${r1(mx + 16)} ${r1(my - 10)}L${avgAt[0] - 10} ${avgAt[1] - 8}`, { stroke: SC.dim, 'stroke-width': 2 });
+  T(a, 'average', { x: avgAt[0], y: avgAt[1], size: 24, anchor: 'start', weight: 800 });
+  if (biasAt) {
+    path(b, `M${r1(cx + (mx - cx) * .5 + 8)} ${r1(cy + (my - cy) * .5 + 8)}L${biasAt[0] - 10} ${biasAt[1] - 8}`, { stroke: SC.dim, 'stroke-width': 2 });
+    T(b, 'bias', { x: biasAt[0], y: biasAt[1], size: 26, anchor: 'start', weight: 800, fill: SC.systematic });
+  }
+  return { avg: k => fade(a, k), bias: k => fade(b, k) };
+}
+// the chapter thread in the top-left corner with one leaf lit
+function treeThumb(p, lit, o = 1) {
+  const g = G(p, { x: 310, y: 104, o }), tr = biasTree(g, { s: .4 });
+  tr.states({ association: 'hidden' }, 1); tr.focus(['bias', lit], 1); tr.glow(lit, 1);
+  return g;
+}
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A scale that reads heavy', (m, D) => {
+  const p = panel(0), tS = m('scale'), tT = m('target');
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .6); hide(ttl, tS - .5, .5);
+  T(ttl, 'BIOSTATISTICS · CHAPTER 12 · LESSON 1', { x: 800, y: 330, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Bias', { x: 800, y: 430, size: 80, anchor: 'middle', weight: 800 });
+  T(ttl, 'selection and information bias', { x: 800, y: 495, size: 34, fill: SC.dim, anchor: 'middle', weight: 600 });
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  put(cam.el, { o: 0 }); show(cam.el, tS - .3, .6); hide(cam.el, tT - .2, .5);
+  clinicWall(W, { x: 800, y: 450, chart: null, scale: false, ruler: true, cabinet: true, poster: false });
+  const FLOOR = 745, SX = 1000;
+  const sc = floorScale(W, { x: SX, y: FLOOR });
+  // the log on the wall: reading − truth for each patient
+  const lg = G(W, { x: 600, y: 300 });
+  box(lg, -190, -150, 380, 300, { stroke: SC.cardEdge, fill: SC.card, rx: 16 });
+  T(lg, 'reading − truth', { y: -108, size: 26, fill: SC.cream, anchor: 'middle', weight: 800 });
+  const rows = WEIGHTS.map((w, i) => T(lg, `${READS[i]} − ${w} = +${READS[i] - w} kg`, { y: -60 + 46 * i, size: 25, fill: SC.systematic, anchor: 'middle', weight: 800, o: 0 }));
+  const H = 165, toks = WEIGHTS.map(() => tok(W, 0, 0, H, SC.data));
+  // served(t): how many patients have stepped on; patient i is s = i − served places from the scale
+  const served = t => T_ON.reduce((a, t1) => a + io(ramp(t, t1 - .6, t1)), 0) - 1;
+  const xOf = s => (s >= 0 ? SX - 30 - 175 * Math.min(s, 1) - 140 * Math.max(s - 1, 0) : SX - 30 + 620 * -s);
+  const same = say(W, 'every reading: 2 kg too heavy', 600, 500, 8.2, { size: 30, fill: SC.systematic, weight: 800 });
+  void same;
+  // the two targets
+  const tg = G(p, { o: 0 }); show(tg, tT, .5);
+  const def = say(p, 'Bias: a systematic difference between the results and the truth', 800, 100, 13.3, { size: 32, weight: 800 });
+  void def;
+  const L = biasTarget(tg, { x: 470, y: 440, r: 170, kind: 'systematic', n: 12, seed: 2 });
+  const R = biasTarget(tg, { x: 1130, y: 440, r: 170, kind: 'random', n: 12, seed: 3 });
+  const LL = relabelTarget(tg, L, 470, 440, [690, 330], [690, 480]), RL = relabelTarget(tg, R, 1130, 440, [1335, 545], null);
+  txt(tg, 'bias: systematic error', 470, 225, { size: 30, fill: SC.systematic, weight: 800 });
+  txt(tg, 'random error', 1130, 225, { size: 30, fill: SC.random, weight: 800 });
+  say(p, 'scatters around the truth: averages out', 1130, 720, 18.6, { size: 26, fill: SC.random });
+  say(p, 'every result pushed the same way', 470, 720, 22.1, { size: 26, fill: SC.systematic });
+  say(p, 'a bigger sample does not fix it', 470, 770, 24.0, { size: 26, fill: SC.cream, weight: 800 });
+  cam.to({ x: 1132, y: 380, z: 2.6 }, tT - 1.4, 1.3);
+  clockRun(t => {
+    const sv = served(t);
+    toks.forEach((tk, i) => {
+      const s = i - sv, onS = 1 - clamp01(Math.abs(s) * 3);
+      pose(tk, xOf(s), FLOOR - H / 2 - 28 * onS + 2, clamp01(1 - ramp(-s, .35, .8)));
+    });
+    const k0 = ramp(t, T_ON[0] - .3, T_ON[0] + .2);
+    sc.read(keyed(t, [[0, 0], ...T_ON.map((t1, i) => [t1 - .2, READS[i]])], .6), keyed(t, [[0, WEIGHTS[0]], ...T_ON.map((t1, i) => [t1 - .2, WEIGHTS[i]])], .4), k0);
+    rows.forEach((e, i) => fade(e, ramp(t, T_ON[i] + .3, T_ON[i] + .6)));
+    L.centre(ramp(t, tT + .3, tT + .8)).show(ramp(t, 13.4, 15.6)).mean(ramp(t, 16.0, 16.5)).bias(ramp(t, 16.5, 17.3));
+    LL.avg(ramp(t, 16.0, 16.5)); LL.bias(ramp(t, 16.5, 17.3)); RL.avg(ramp(t, 20.9, 21.4));
+    R.centre(ramp(t, tT + .3, tT + .8)).show(ramp(t, 18.6, 20.6)).mean(ramp(t, 20.9, 21.4));
+  }, D);
+}],
+
+/* ---------- tree ---------- */
+['tree', 'The bias tree', (m, D) => {
+  const p = panel(0), tR = m('root'), tSel = m('sel'), tI = m('info'), tC = m('conf'), tD = m('today');
+  say(p, 'Three classes of bias', 800, 150, tR, { size: 38, weight: 800 });
+  const tr = biasTree(p, { x: 800, y: 520 });
+  tr.states({ association: 'hidden' }, 1);
+  const [cx, cy] = tr.pt('confounding', 'b');
+  const nx = say(p, 'next lesson', cx, cy + 42, tC + 1.4, { size: 26, fill: SC.confounding, weight: 800 });
+  void nx;
+  const today = say(p, 'today: selection and information', 800, 760, tD + .3, { size: 32, fill: SC.cream, weight: 800 });
+  void today;
+  clockRun(t => {
+    tr.build(keyed(t, [[0, 0], [tR, 1 / 7], [tSel, 2 / 7], [tI, 3 / 7], [tC, 4 / 7]], .5));
+    tr.glow('selection', Math.max(hold(t, tSel, tI + .2), ramp(t, tD, tD + .4)));
+    tr.glow('information', Math.max(hold(t, tI, tC + .2), ramp(t, tD, tD + .4)));
+    tr.glow('confounding', hold(t, tC, tC + 1.6));
+    tr.focus(['bias', 'selection', 'information'], ramp(t, tC + 1.4, tC + 2));
+  }, D);
+}],
+
+/* ---------- select ---------- */
+['select', 'Selection bias', (m, D) => {
+  const p = panel(0), tF = m('field'), tP = m('pick'), tK = m('skew'), tQ = m('pair');
+  // the tree shrinks into the corner, selection lit
+  const tw0 = G(p, { x: 800, y: 520 }), tr = biasTree(tw0, {});
+  tr.states({ association: 'hidden' }, 1);
+  const hd = G(p, { o: 0 });
+  txt(hd, 'Selection bias', 960, 92, { size: 46, fill: SC.selection, weight: 800 });
+  txt(hd, 'a lack of comparability between the groups studied', 960, 142, { size: 26, fill: SC.dim, weight: 600 });
+  const qb = G(p, { o: 0 }); show(qb, 4.9, .4);
+  const QS = 'Are the groups similar in all important respects?', qw = 760;
+  box(qb, 800 - qw / 2, 192, qw, 58, { stroke: SC.cream, sw: 2.5, rx: 14, fill: SC.card, dash: '10 7' });
+  txt(qb, QS, 800, 231, { size: 27, fill: SC.cream, weight: 800 });
+  // the population and the corner sample
+  const fg = G(p, { o: 0 });
+  const sb = G(fg, { o: 0 });   // the sample box, drawn under the tokens
+  const fld = personField(fg, { x: 560, y: 545, n: POP_N, layout: 'grid', cols: POP_COLS, w: 760, h: 420, size: 52 });
+  const [ax, ay] = fld.pt(24), [bx, by] = fld.pt(42);
+  box(sb, ax - 46, ay - 42, bx - ax + 92, by - ay + 84, { stroke: SC.cream, sw: 3.5, rx: 16, fill: '#ffffff10', dash: '12 8' });
+  const lgd = G(fg, { o: 0 }); tok(lgd, 205, 312, 34, SC.sample); T(lgd, '= a smoker', { x: 230, y: 321, size: 24, fill: SC.sample, weight: 800 });
+  const sl = txt(fg, 'nine picked from one corner: the easiest to reach', 560, 812, { size: 24, fill: SC.cream, weight: 700, o: 0 });
+  const rp = G(p, { o: 0 });
+  txt(rp, 'population', 1270, 380, { size: 26, fill: SC.dim });
+  const ro1 = txt(rp, `${GOLD.length} of ${POP_N} = ${pc(PCT_POP)}`, 1270, 430, { size: 40, fill: SC.sample, weight: 800, o: 0 });
+  const ne = txt(rp, '≠', 1270, 525, { size: 64, fill: SC.bad, weight: 800, o: 0 });
+  const sh = txt(rp, 'sample', 1270, 600, { size: 26, fill: SC.dim, o: 0 });
+  const ro2 = txt(rp, `${CORNER_GOLD.length} of ${CORNER.length} = ${pc(PCT_SAM)}`, 1270, 650, { size: 40, fill: SC.sample, weight: 800, o: 0 });
+  const cap1 = txt(rp, 'the sample does not look', 1270, 735, { size: 26, fill: SC.cream, o: 0 });
+  const cap2 = txt(rp, 'like the population', 1270, 772, { size: 26, fill: SC.cream, o: 0 });
+  // two groups that differ in age
+  const pr = G(p, { o: 0 });
+  box(pr, 150, 300, 560, 440, { stroke: SC.series[1] }); box(pr, 890, 300, 560, 440, { stroke: SC.series[4] });
+  txt(pr, 'Treated', 430, 350, { size: 34, fill: SC.series[1], weight: 800 });
+  txt(pr, 'Untreated', 1170, 350, { size: 34, fill: SC.series[4], weight: 800 });
+  [[AGE_T, 430, SC.data], [AGE_U, 1170, SC.dim]].forEach(([ages, x0, col]) => ages.forEach((a, i) => {
+    const x = x0 - 160 + (i % 3) * 160, y = 440 + Math.floor(i / 3) * 140;
+    tok(pr, x, y, 80, col); txt(pr, String(a), x, y + 64, { size: 22, fill: SC.dim });
+  }));
+  txt(pr, 'mean age ' + sFmt(sMean(AGE_T), 0), 430, 712, { size: 28, fill: SC.series[1], weight: 800 });
+  txt(pr, 'mean age ' + sFmt(sMean(AGE_U), 0), 1170, 712, { size: 28, fill: SC.series[4], weight: 800 });
+  const qm = txt(p, '?', 800, 540, { size: 96, fill: SC.sample, weight: 800, o: 0 });
+  const ta = labelChip(p, 'the treatment, or the age?', { x: 800, y: 800, color: SC.sample, size: 26, o: 0 });
+  const nc = labelChip(p, 'not comparable from the start', { x: 800, y: 862, color: SC.bad, size: 24, o: 0 });
+  clockRun(t => {
+    const k = io(ramp(t, tF + .2, tF + 1.6));
+    pose(tw0, lerp(800, 310, k), lerp(520, 104, k), null, lerp(1, .4, k));
+    tr.glow('selection', 1); tr.focus(['bias', 'selection'], ramp(t, tF, tF + 1));
+    fade(hd, ramp(t, tF + 1, tF + 1.5));
+    const fo = 1 - ramp(t, tQ, tQ + .5);
+    fade(fg, ramp(t, tP, tP + .5) * fo); fade(rp, ramp(t, 11.8, 12.2) * fo);
+    fld.mark(GOLD, SC.sample, ramp(t, 11.9, 12.5));
+    fade(lgd, ramp(t, 12.3, 12.7)); fade(ro1, ramp(t, 12.6, 13.0));
+    fade(sb, ramp(t, 15.0, 15.5)); fade(sl, ramp(t, 15.4, 15.8));
+    fld.pick(CORNER_GOLD, ramp(t, tK, tK + .5)); fld.dim(.6 * hold(t, tK, tQ, .5));
+    fade(sh, ramp(t, tK + .2, tK + .6)); fade(ro2, ramp(t, tK + .4, tK + .8)); fade(ne, ramp(t, 22.0, 22.4));
+    fade(cap1, ramp(t, 26.6, 27.0)); fade(cap2, ramp(t, 26.9, 27.3));
+    fade(pr, ramp(t, tQ + .5, tQ + 1));
+    fade(qm, ramp(t, 37.2, 37.6)); popAt(ta, 800, 800, t, 38.2); popAt(nc, 800, 862, t, 41.4);
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  txt(p, 'who is compared?', 320, 170, { size: 28, fill: SC.cream, weight: 800 });
+  statIcon(p, 'bed', { x: 170, y: 300, size: 130, color: SC.blanket });
+  statIcon(p, 'cap', { x: 470, y: 300, size: 110, color: SC.series[1] });
+  [110, 170, 230].forEach(x => tok(p, x, 450, 74, SC.outlier));
+  [410, 470, 530].forEach(x => tok(p, x, 450, 74, SC.data));
+  txt(p, 'cases', 170, 540, { size: 26, fill: SC.outlier, weight: 800 });
+  txt(p, 'hospital ward', 170, 575, { size: 22, fill: SC.dim });
+  txt(p, 'controls', 470, 540, { size: 26, fill: SC.cream, weight: 800 });
+  txt(p, 'student volunteers', 470, 575, { size: 22, fill: SC.dim });
+  txt(p, 'vs', 320, 460, { size: 30, fill: SC.dim, weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-sel', prompt: ['Cases come from a hospital ward; the controls are healthy volunteers, mostly students. What is the main problem?'],
+  build: choice([['recall bias'], ['random error'], ['selection bias: the groups are not comparable'], ['observer bias']], 2,
+    'Right. Ward patients and young student volunteers differ in age, health and much else: the groups are not comparable, which is selection bias.',
+    ['Nobody is asked to remember anything here. The trouble is who was chosen.',
+      'Random error scatters both ways and shrinks with more people. This difference is built in by the choice of groups.', null,
+      'No observer is measuring anything unevenly here. The groups themselves differ.']),
+}], done) }],
+
+/* ---------- info ---------- */
+['info', 'Information bias', (m, D) => {
+  const p = panel(0), tG = m('gather'), tW = m('wrong'), tB = m('grid'), tS = m('swap');
+  treeThumb(p, 'information');
+  const hd = G(p, { o: 0 }); show(hd, tG + .1, .4);
+  txt(hd, 'Information bias', 960, 92, { size: 46, fill: SC.information, weight: 800 });
+  const aka = say(p, 'also called observation, classification or measurement bias', 960, 142, 1.9, { size: 24, fill: SC.dim, weight: 600 });
+  void aka;
+  const qb = G(p, { o: 0 });
+  box(qb, 800 - 380, 192, 760, 58, { stroke: SC.cream, sw: 2.5, rx: 14, fill: SC.card, dash: '10 7' });
+  txt(qb, 'Has the information been gathered in the same way?', 800, 231, { size: 27, fill: SC.cream, weight: 800 });
+  // the interview: one interviewer, a case and a control
+  const iv = G(p, { o: 0 });
+  tok(iv, 800, 470, 140, SC.information, 'clipboard');
+  tok(iv, 470, 480, 120, SC.outlier); tok(iv, 1130, 480, 120, SC.good);
+  txt(iv, 'case', 470, 580, { size: 24, fill: SC.outlier, weight: 800 }); txt(iv, 'control', 1130, 580, { size: 24, fill: SC.good, weight: 800 });
+  arrowAB(iv, [720, 440], [550, 440], { color: SC.information, w: 4 }); arrowAB(iv, [880, 440], [1050, 440], { color: SC.information, w: 4 });
+  txt(iv, 'same questions?', 635, 410, { size: 21, fill: SC.dim }); txt(iv, 'same way?', 965, 410, { size: 21, fill: SC.dim });
+  const wr = say(p, 'incorrect determination of the exposure, the outcome, or both', 800, 650, tW + .2, { size: 26, fill: SC.cream, weight: 700 });
+  hide(wr, tB, .4);
+  const cE = labelChip(p, 'Exposure', { color: SC.independent, size: 26, solid: true, o: 0 });
+  const cO = labelChip(p, 'Outcome', { color: SC.dependent, size: 26, solid: true, o: 0 });
+  // the 2 × 2 grid (one dot per person)
+  const gr = G(p, { o: 0 });
+  [0, 1].forEach(r => [0, 1].forEach(c => box(gr, G2.cx[c] - G2.w / 2, G2.top[r], G2.w, G2.h, { stroke: SC.rule, sw: 2.5, rx: 12, fill: SC.card })));
+  txt(gr, 'Diseased', G2.cx[0], 352, { size: 26, fill: SC.outlier, weight: 800 }); txt(gr, 'Not diseased', G2.cx[1], 352, { size: 26, fill: SC.good, weight: 800 });
+  txt(gr, 'Exposed', 545, G2.top[0] + 98, { size: 26, anchor: 'end', weight: 800 }); txt(gr, 'Not exposed', 545, G2.top[1] + 98, { size: 26, anchor: 'end', weight: 800 });
+  txt(gr, '1 dot = 1 person', 990, 790, { size: 21, fill: SC.dim });
+  const cnt = [[0, 0], [0, 1], [1, 0], [1, 1]].map(([r, c]) => T(gr, '', { x: G2.cx[c] + G2.w / 2 - 16, y: G2.top[r] + 46, size: 30, fill: c ? SC.good : SC.outlier, anchor: 'end', weight: 800 }));
+  const dots = [];
+  [0, 1].forEach(r => [0, 1].forEach(c => { for (let j = 0; j < TRUE[r][c]; j++) { const [x, y] = slot(r, c, j); dots.push({ r, c, j, el: mk('circle', { cx: x, cy: y, r: 7, fill: c ? SC.good : SC.outlier }, gr) }); } }));
+  const movers = dots.filter(d => d.r === 0 && d.c === 1 && d.j >= TRUE[0][1] - MOVED);
+  const mc = say(p, `misclassified: ${MOVED} people put in the wrong row`, 990, 850, tS + 1.2, { size: 24, fill: SC.cream, weight: 800 });
+  void mc;
+  clockRun(t => {
+    fade(qb, ramp(t, 6.8, 7.2) * (1 - ramp(t, tB - .2, tB + .2)));
+    fade(iv, ramp(t, .6, 1.1) * (1 - ramp(t, tB - .2, tB + .2)));
+    const kc = io(ramp(t, tB, tB + 1));
+    pose(cE, lerp(640, 430, kc), lerp(730, 330, kc), ramp(t, tW + 1.4, tW + 1.8)); pose(cO, lerp(960, 990, kc), lerp(730, 296, kc), ramp(t, tW + 2.2, tW + 2.6));
+    fade(gr, ramp(t, tB + .9, tB + 1.4));
+    let landed = 0;
+    movers.forEach((d, i) => {
+      const k = io(ramp(t, tS + 1.2 + i * .1, tS + 2.2 + i * .1)); landed += k;
+      const [x0, y0] = slot(0, 1, d.j), [x1, y1] = slot(1, 1, TRUE[1][1] + i);
+      setAt(d.el, 'cx', r1(lerp(x0, x1, k))); setAt(d.el, 'cy', r1(lerp(y0, y1, k) - 60 * Math.sin(Math.PI * k)));
+      const ring = ramp(t, tS + .3, tS + .8); setAt(d.el, 'stroke', ring > 0 ? SC.ink : 'none'); setAt(d.el, 'stroke-width', r1(3 * ring));
+    });
+    const L = Math.round(landed), N = [TRUE[0][0], TRUE[0][1] - L, TRUE[1][0], TRUE[1][1] + L];
+    cnt.forEach((e, i) => setTx(e, String(N[i])));
+  }, D);
+}],
+
+/* ---------- src1 ---------- */
+...SRC('src1'),
+...SRC('src2'),
+
+/* ---------- effect ---------- */
+['effect', 'What it does to the numbers', (m, D) => {
+  const p = panel(0), tT = m('true'), tR = m('recall'), t3 = m('three'), tN = m('nondiff');
+  say(p, 'What recall bias does to the numbers', 800, 78, .3, { size: 34, weight: 800 });
+  const COLS = [{ title: '', w: 200, align: 'start' }, { title: 'Diseased', w: 150, color: SC.outlier }, { title: 'Healthy', w: 150, color: SC.good }, { title: 'Total', w: 130 }];
+  const tb = dataTable(p, { x: 450, y: 300, rowH: 56, headH: 56, size: 24, cols: COLS, o: 0,
+    rows: [['Exposed', TRUE[0][0], TRUE[0][1], tot(TRUE[0])], ['Not exposed', TRUE[1][0], TRUE[1][1], tot(TRUE[1])]] });
+  const h1 = txt(p, 'In truth', 450, 190, { size: 28, fill: SC.cream, weight: 800, o: 0 });
+  const h2 = txt(p, `Reported: the healthy forget ${sFmt(FORGET * 10)} in 10`, 450, 190, { size: 28, fill: SC.systematic, weight: 800, o: 0 });
+  const nt = txt(p, `${MOVED} healthy exposed people are recorded as not exposed`, 450, 430, { size: 22, fill: SC.systematic, o: 0 });
+  const RL = (row, name) => `${name}: ${row[0]} of ${tot(row)} = ${pc(risk(row))}`;
+  const tl = [RL(TRUE[0], 'exposed'), RL(TRUE[1], 'not exposed')].map((s, i) => txt(p, s, 450, 490 + 42 * i, { size: 26, fill: i ? SC.dim : SC.independent, weight: 800, o: 0 }));
+  const rl = [RL(REP[0], 'exposed'), RL(REP[1], 'not exposed')].map((s, i) => txt(p, s, 450, 490 + 42 * i, { size: 26, fill: i ? SC.dim : SC.independent, weight: 800, o: 0 }));
+  // the nondifferential example (an addition)
+  const nd = G(p, { o: 0 });
+  const ndH = txt(p, 'Added example, not on the slides', 450, 190, { size: 28, fill: SC.dev, weight: 800, o: 0 });
+  txt(nd, `the same error in both columns: ${sFmt(ND_SHARE * 100)} % of the exposed recorded as not exposed`, 450, 440, { size: 20, fill: SC.cream, weight: 700 });
+  dataTable(nd, { x: 450, y: 545, s: .8, rowH: 52, headH: 52, size: 24, cols: [{ title: '', w: 200, align: 'start' }, { title: 'Diseased', w: 150, color: SC.outlier }, { title: 'Healthy', w: 150, color: SC.good }, { title: 'Risk', w: 150, color: SC.dev }],
+    rows: [['Exposed', ND[0][0], ND[0][1], pc(risk(ND[0]))], ['Not exposed', ND[1][0], ND[1][1], pc(risk(ND[1]))]] });
+  // the risk bars (built on the reported values; the true values are blended in before the recall mark)
+  const rb = riskBars(p, { x: 1180, y: 660, values: [risk(REP[0]), risk(REP[1])], labels: ['exposed', 'not exposed'], colors: [SC.independent, SC.dim], h: 300, ratio: 'a/b', o: 0 });
+  const pd = txt(p, '% diseased in each row', 1180, 250, { size: 24, fill: SC.dim, o: 0 });
+  // the ratio line
+  const rlG = ratioLine(p, { x: 450, y: 730, w: 600, o: 0 });
+  const rlT = txt(p, 'how many times more likely?', 450, 640, { size: 24, fill: SC.dim, o: 0 });
+  const mk1 = G(rlG); path(mk1, 'M0 -6L-13 -30H13Z', { fill: SC.bad, stroke: SC.board, 'stroke-width': 2 }); const mk1T = T(mk1, '', { y: -40, size: 24, fill: SC.bad, anchor: 'middle', weight: 800 });
+  const tru = G(rlG, { x: rlG.px(RR_TRUE), o: 0 }); path(tru, 'M0 -34V14', { stroke: SC.truth, 'stroke-width': 3, 'stroke-dasharray': '6 5' }); T(tru, 'truth ×' + sFmt(RR_TRUE, 1), { y: -42, size: 22, fill: SC.truth, anchor: 'middle', weight: 800 });
+  const mk2 = G(rlG, { x: rlG.px(RR_ND), o: 0 }); path(mk2, 'M0 6L-13 30H13Z', { fill: SC.dev, stroke: SC.board, 'stroke-width': 2 }); T(mk2, 'same error in both ×' + sFmt(RR_ND, 1), { y: 74, size: 22, fill: SC.dev, anchor: 'middle', weight: 800 });
+  const ew = say(p, 'either way: not the truth', 1180, 830, 43.0, { size: 28, fill: SC.cream, weight: 800 });
+  void ew;
+  clockRun(t => {
+    const kR = io(ramp(t, tR + 5.0, tR + 6.2));
+    fade(tb, ramp(t, tT + .2, tT + .6) * (1 - .6 * ramp(t, tN, tN + .5)));
+    fade(h1, ramp(t, .3, .7) * (1 - ramp(t, tR, tR + .4)));
+    const sw = ramp(t, tR + 4.2, tR + 5.4);
+    tb.swap(0, 2, String(TRUE[0][1]), String(REP[0][1]), sw).swap(0, 3, String(tot(TRUE[0])), String(tot(REP[0])), sw)
+      .swap(1, 2, String(TRUE[1][1]), String(REP[1][1]), sw).swap(1, 3, String(tot(TRUE[1])), String(tot(REP[1])), sw);
+    tb.ring(0, 2, hold(t, tR + 2.5, tR + 11), SC.systematic).ring(1, 2, hold(t, tR + 2.5, tR + 11), SC.systematic);
+    fade(nt, ramp(t, tR + 2.6, tR + 3.0) * (1 - ramp(t, tN - .4, tN)));
+    tl.forEach((e, i) => fade(e, ramp(t, 2.3 + 1.6 * i, 2.7 + 1.6 * i) * (1 - ramp(t, tR + 4.2, tR + 4.6))));
+    rl.forEach((e, i) => fade(e, ramp(t, [16.2, 21.8][i], [16.6, 22.2][i]) * (1 - ramp(t, tN - .4, tN))));
+    fade(nd, ramp(t, tN + .4, tN + .9)); fade(ndH, ramp(t, tN + .4, tN + .9)); fade(h2, ramp(t, tR + .5, tR + .9) * (1 - ramp(t, tN, tN + .4)));
+    // bars: true → reported (the nondifferential example lives in its own table and on the ratio line)
+    fade(rb, ramp(t, tT + 2, tT + 2.5)); fade(pd, ramp(t, tT + 2, tT + 2.5)); rb.grow(ramp(t, tT + 2.2, tT + 4.2)).ratio(ramp(t, 8.3, 8.8));
+    const kN = io(ramp(t, tN + 3.2, tN + 4.4));      // the same error in both columns: the bars follow the small table
+    [0, 1].forEach(i => rb.value(i, kN > 0 ? risk(ND[i]) : risk(TRUE[i]), kN > 0 ? kN : 1 - kR));
+    // the ratio line: what the study shows (recall), the truth, and the nondifferential case
+    fade(rlG, ramp(t, 8.6, 9.0)); fade(rlT, ramp(t, 8.6, 9.0));
+    const v = lerp(RR_TRUE, RR_REP, kR); pose(mk1, rlG.px(v), 0);
+    setTx(mk1T, (kR > 0 ? 'recall ×' : 'study ×') + sFmt(v, 1));
+    fade(tru, ramp(t, t3 + .3, t3 + .7)); fade(mk2, ramp(t, tN + 5, tN + 5.5));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  txt(p, 'two groups of mothers', 320, 150, { size: 28, fill: SC.cream, weight: 800 });
+  const b1 = thought(p, { x: 170, y: 300, rx: 140, ry: 95, tx: 170, ty: 470, color: SC.outlier, o: 1 });
+  [['pill', -60, -30], ['cup', 0, -40], ['cigarette', 60, -30], ['drop', -35, 30], ['sun', 40, 30]].forEach(([k, dx, dy]) => statIcon(b1, k, { x: dx, y: dy, size: 44, color: SC.sample }));
+  const b2 = thought(p, { x: 470, y: 320, rx: 90, ry: 60, tx: 470, ty: 470, color: SC.cream, o: 1 });
+  statIcon(b2, 'cup', { x: 0, y: 0, size: 44, color: SC.sample });
+  tok(p, 170, 530, 120, SC.outlier, 'baby'); tok(p, 470, 530, 120, SC.data, 'baby');
+  txt(p, 'baby with a defect', 170, 630, { size: 22, fill: SC.outlier, weight: 800 });
+  txt(p, 'healthy baby', 470, 630, { size: 22, fill: SC.cream, weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-recall', prompt: ['Mothers of babies with a birth defect search their memories harder than mothers of healthy babies. Which bias is this?'],
+  build: choice([['diagnostic suspicion bias'], ['recall bias'], ['observer bias'], ['selection bias']], 1,
+    'Right. The cases remember more of their exposures than the controls do: recall bias, a kind of information bias.',
+    ['Diagnostic suspicion is about doctors searching harder for a disease, not about memory.', null,
+      'Observer bias comes from the person measuring. Here the mothers themselves remember differently.',
+      'Both groups may be well chosen. The trouble is the information they give.']),
+}], done) }],
+
+/* ---------- control ---------- */
+['control', 'Lowering information bias', (m, D) => {
+  const p = panel(0), tC = m('ctl'), tB = m('blind'), tS = m('std'), tP = m('proper');
+  say(p, 'Lowering information bias: three ways', 800, 90, tC + .2, { size: 36, weight: 800 });
+  const X = [300, 800, 1300], TT = [tB, tS, tP];
+  const cards = X.map((x, i) => {
+    const g = G(p, { o: 0 });
+    box(g, x - 225, 160, 450, 600, { stroke: SC.information, rx: 20, fill: SC.card });
+    mk('circle', { cx: x - 175, cy: 222, r: 24, fill: SC.information }, g);
+    T(g, String(i + 1), { x: x - 175, y: 231, size: 26, fill: SC.board, anchor: 'middle', weight: 800 });
+    return g;
+  });
+  const pics = X.map(() => G(p, { o: 0 }));
+  // 1 blinding
+  txt(pics[0], 'Blinding', 300, 232, { size: 30, weight: 800 });
+  const mask = G(pics[0], { x: 230, y: 470 }); tok(mask, 0, 0, 160, SC.information); blindfold(mask, 0, 0, 160);
+  const env = G(pics[0], { x: 390, y: 470 }); statIcon(env, 'file', { size: 90, color: SC.dim }); T(env, '?', { x: 2, y: 64, size: 34, fill: SC.sample, anchor: 'middle', weight: 800 });
+  txt(pics[0], 'observer and data gatherer', 300, 640, { size: 23, fill: SC.cream });
+  txt(pics[0], "don't know who is a case", 300, 676, { size: 23, fill: SC.dim });
+  txt(pics[0], 'or who is exposed', 300, 710, { size: 23, fill: SC.dim });
+  // 2 standardized instruments
+  txt(pics[1], 'Standardized', 800, 220, { size: 30, weight: 800 }); txt(pics[1], 'instruments', 800, 256, { size: 30, weight: 800 });
+  statIcon(pics[1], 'checklist', { x: 740, y: 350, size: 80, color: SC.good }); statIcon(pics[1], 'scale', { x: 860, y: 350, size: 80, color: SC.information });
+  const rd1 = tok(pics[1], 720, 500, 110, SC.data, 'clipboard'), rd2 = tok(pics[1], 880, 500, 110, SC.data, 'clipboard');
+  labelChip(pics[1], '70 kg', { x: 720, y: 590, color: SC.good, size: 22 }); labelChip(pics[1], '70 kg', { x: 880, y: 590, color: SC.good, size: 22 });
+  txt(pics[1], 'the same questionnaire and', 800, 660, { size: 23, fill: SC.cream });
+  txt(pics[1], 'the same scale for everybody', 800, 696, { size: 23, fill: SC.cream });
+  // 3 proper selection
+  txt(pics[2], 'Proper selection', 1300, 220, { size: 30, weight: 800 }); txt(pics[2], 'of the subjects', 1300, 256, { size: 30, weight: 800 });
+  const pf = personField(pics[2], { x: 1300, y: 440, n: 24, layout: 'grid', cols: 6, w: 340, h: 220, size: 40 });
+  
+  txt(pics[2], 'who we choose shapes', 1300, 640, { size: 23, fill: SC.cream });
+  txt(pics[2], 'what we can learn', 1300, 676, { size: 23, fill: SC.cream });
+  const meet = labelChip(p, 'information bias meets selection bias', { x: 1100, y: 830, color: SC.selection, size: 24, o: 0 });
+  clockRun(t => {
+    cards.forEach((c, i) => fade(c, ramp(t, tC + 2.2 + .3 * i, tC + 2.6 + .3 * i)));
+    pics.forEach((g, i) => fade(g, ramp(t, TT[i] + .1, TT[i] + .6)));
+    popAt(meet, 1100, 830, t, 21.8);
+    // each card keeps moving while it is explained
+    const w1 = Math.max(0, t - tB - .6), w2 = Math.max(0, t - tS - .6), w3 = Math.max(0, t - tP - .6);
+    pose(mask, 230 + 9 * Math.sin(w1 * 1.8), 470 + 4 * Math.sin(w1 * 3.6)); pose(env, 390, 470 + 6 * Math.sin(w1 * 2.4));
+    pose(rd1, 720, 500 - 6 * Math.max(0, Math.sin(w2 * 2.6))); pose(rd2, 880, 500 - 6 * Math.max(0, Math.sin(w2 * 2.6 - 1.6)));
+    pf.pick([0, 3, 8, 11, 12, 15, 20, 23], .55 + .45 * (.5 + .5 * Math.sin(w3 * 2.4)));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'The bias tree, filled', (m, D) => {
+  const p = panel(0), t1 = m('w1'), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const SRCS = ['gathering', 'diagnostic suspicion', 'family history', 'recall', 'observer'];
+  const tr = biasTree(p, { x: 720, y: 430,
+    nodes: S_BIASTREE(false).nodes.map(n => (n.id === 'selection' ? { ...n, note: 'similar in all important respects?' } : n.id === 'information' ? { ...n, note: 'gathered the same way?', items: SRCS } : n)) });
+  tr.states({ association: 'hidden' }, 1);
+  const tg = G(p, { o: 0 }); biasTarget(tg, { x: 1010, y: 240, r: 150, s: .38, kind: 'systematic', seed: 2 });
+  const nb = say(p, 'not random error', 1010, 330, 3.4, { size: 22, fill: SC.systematic, weight: 800 });
+  void nb;
+  const [cx, cy] = tr.pt('confounding', 'b');
+  const nx = say(p, 'next lesson', cx, cy + 40, 31.4, { size: 24, fill: SC.confounding, weight: 800 });
+  void nx;
+  const ch = txt(p, 'Controls', 1360, 470, { size: 28, fill: SC.good, weight: 800, o: 0 });
+  const CT = ['blinding', 'standard instruments', 'proper selection'].map((s, i) => labelChip(p, s, { x: 1360, y: 530 + 60 * i, color: SC.good, size: 22, o: 0 }));
+  clockRun(t => {
+    tr.glow('bias', hold(t, t1 + .2, t2)); fade(tg, ramp(t, 2.3, 2.8));
+    tr.glow('selection', ramp(t, t2, t2 + .4)); tr.note('selection', ramp(t, 9.3, 9.7));
+    tr.glow('information', ramp(t, t3, t3 + .4)); tr.note('information', ramp(t, 17.2, 17.6)); tr.items('information', ramp(t, 20.0, 25.5));
+    tr.focus(['bias', 'selection', 'information'], ramp(t, t2, t2 + .6) * (1 - hold(t, 31.3, D + 1, .4)));
+    tr.glow('confounding', ramp(t, 31.4, 31.8));
+    fade(ch, ramp(t, t4, t4 + .4));
+    CT.forEach((c, i) => { popAt(c, 1360, 530 + 60 * i, t, t4 + .6 + 1.2 * i); c.lit(ramp(t, t4 + 1 + 1.2 * i, t4 + 1.4 + 1.2 * i)); });
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  at('tgt', g => {
+    frame(g);
+    biasTarget(g, { x: 1270, y: 400, r: 180, kind: 'systematic', seed: 2 }).centre(1);
+    cap(g, 'what is bias?');
+  });
+  at('tree', g => { frame(g); mysteryTree(g, 1270, 420); cap(g, 'the three classes'); });
+  at('sort', g => {
+    frame(g);
+    noteCard(g, { x: 1270, y: 300, w: 470, title: 'Selection bias', lines: ['groups not comparable'], color: SC.selection });
+    noteCard(g, { x: 1270, y: 500, w: 470, title: 'Information bias', lines: ['information gathered unevenly'], color: SC.information });
+    cap(g, 'who was chosen, or what was recorded?');
+  });
+  at('diag', g => {
+    frame(g);
+    mk('circle', { cx: 1270, cy: 400, r: 170, fill: 'none', stroke: SC.dim, 'stroke-width': 3, 'stroke-dasharray': '10 8' }, g);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * 2 * Math.PI; tok(g, r1(1270 + 110 * Math.cos(a)), r1(400 + 100 * Math.sin(a)), 56, [1, 4, 6].includes(i) ? SC.outlier : SC.data); }
+    statIcon(g, 'magnifier', { x: 1350, y: 330, size: 110, color: SC.sample });
+    txt(g, 'tested again and again', 1270, 640, { size: 24, fill: SC.dim });
+    cap(g, 'why more found here?');
+  });
+  at('fam', g => {
+    frame(g);
+    tok(g, 1150, 480, 130, SC.outlier); tok(g, 1390, 480, 120, SC.data);
+    speech(g, { x: 1270, y: 300, w: 300, text: 'rheumatoid arthritis', size: 22, tail: -1, color: SC.outlier, o: 1 });
+    txt(g, 'patient', 1150, 590, { size: 22, fill: SC.outlier, weight: 800 }); txt(g, 'relative', 1390, 590, { size: 22, fill: SC.cream, weight: 800 });
+    cap(g, 'who hears the diagnosis?');
+  });
+  at('obs', g => {
+    frame(g);
+    tok(g, 1270, 260, 120, SC.information, 'clipboard');
+    [1130, 1190, 1250].forEach(x => tok(g, x - 40, 520, 80, SC.independent)); [1290, 1350, 1410].forEach(x => tok(g, x + 40, 520, 80, SC.data));
+    txt(g, 'exposed', 1150, 610, { size: 22, fill: SC.independent, weight: 800 }); txt(g, 'not exposed', 1390, 610, { size: 22, fill: SC.cream, weight: 800 });
+    cap(g, 'how to keep the observer fair?');
+  });
+  at('risk', g => {
+    frame(g);
+    T(g, 'Reported (recall bias)', { x: 1270, y: 220, size: 26, fill: SC.systematic, anchor: 'middle', weight: 800 });
+    dataTable(g, { x: 1270, y: 380, s: .82, rowH: 56, headH: 56, size: 24, cols: [{ title: '', w: 200, align: 'start' }, { title: 'Diseased', w: 150, color: SC.outlier }, { title: 'Healthy', w: 150, color: SC.good }, { title: 'Total', w: 130 }],
+      rows: [['Exposed', REP[0][0], REP[0][1], tot(REP[0])], ['Not exposed', REP[1][0], REP[1][1], tot(REP[1])]] });
+    T(g, `${REP[0][0]} of ${tot(REP[0])} = ? %`, { x: 1270, y: 560, size: 34, fill: SC.independent, anchor: 'middle', weight: 800 });
+    cap(g, 'the risk among the exposed');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('tgt');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-def', prompt: ['Bias is…'],
+    build: withPic('tgt', choice([['a scatter of results around the truth, by chance'], ['a sample that is too small'], ['a systematic difference between the results and the truth'], ['the p-value of a study']], 2,
+      'Right. Bias pushes every result the same way, away from the truth.',
+      ['That is random error: it scatters both ways and averages out.', 'A small sample gives more random error, not a built-in push one way.', null,
+        'A p-value measures chance. Bias is a systematic error.'])) },
+  { id: 'p-class', prompt: ['Which is NOT one of the lecture’s three classes of bias?'],
+    build: withPic('tree', choice([['selection bias'], ['random error'], ['information bias'], ['confounding']], 1,
+      'Right. The three classes are selection, information and confounding. Random error is chance, not bias.',
+      ['Selection bias is the first class.', null, 'Information bias is the second class.', 'Confounding is the third class, the next lesson.'])) },
+  { id: 'p-sort', prompt: ['Which kind of bias is each?'],
+    build: withPic('sort', grid([
+      { parts: ['Cases from a ward, controls volunteers'], ans: ['s'], why: 'The groups differ.' },
+      { parts: ['Cases at the bedside, controls by phone'], ans: ['i'], why: 'Asked differently.' },
+      { parts: ['Observer watches the exposed more closely'], ans: ['i'], why: 'Measured unevenly.' },
+    ], [['s', 'Selection', null, 'S'], ['i', 'Information', null, 'I']], { multi: false, text: true })) },
+  { id: 'p-diag', prompt: ['Doctors test people who use drugs for HIV far more often, then find more HIV in them. Which source of information bias?'],
+    build: withPic('diag', choice([['diagnostic suspicion bias'], ['recall bias'], ['family history bias'], ['differences in information gathering']], 0,
+      'Right. Searching harder in one group finds more there: diagnostic suspicion bias.',
+      [null, 'Recall bias is about people remembering. Here the doctors search harder.', 'Family history bias is about relatives hearing a diagnosis.',
+        'Close, but searching harder for a disease in one group has its own name: diagnostic suspicion bias.'])) },
+  { id: 'p-fam', prompt: ['A relative of a patient with rheumatoid arthritis hears about the diagnosis; a relative of a healthy person hears nothing. Which bias?'],
+    build: withPic('fam', choice([['recall bias'], ['family history bias'], ['observer bias'], ['selection bias']], 1,
+      'Right. Medical information flows differently to affected and non-affected families: family history bias.',
+      ['Recall bias is cases searching their own memories. Here the information reaches the families unevenly.', null,
+        'No observer is involved: the families themselves know different things.', 'The families were not chosen badly; their information differs.'])) },
+  { id: 'p-ctl', prompt: ['Which of these lowers information bias?'],
+    build: withPic('obs', choice([['a larger sample'], ['asking only the cases'], ['blinding the observer and the data gatherer'], ['dropping the controls']], 2,
+      'Right. If the observer does not know who is a case or who is exposed, they cannot treat the groups differently.',
+      ['A larger sample shrinks random error, but a systematic error stays.', 'Asking only the cases leaves nothing to compare.', null, 'Without controls there is no comparison at all.'])) },
+  { id: 'p-risk', prompt: [`In the recall-bias example, ${REP[0][0]} of the ${tot(REP[0])} people reported as exposed are diseased. What percent is that, to the nearest whole number?`],
+    build: withPic('risk', blanks([{ parts: [`${REP[0][0]} of ${tot(REP[0])} = `, { box: String(RISK_ANS) }, ' %'], why: `${REP[0][0]} ÷ ${tot(REP[0])} × 100 = ${sFmt(risk(REP[0]), 1)}, about ${RISK_ANS} %.`, hint: `Divide ${REP[0][0]} by ${tot(REP[0])}, then multiply by 100.` }])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The five sources on a rail (src1: sources 1–3, src2: 4–5); each source's picture plays on the right.
+function SRC(id) {
+  const NAMES = ['Differences in gathering', 'Diagnostic suspicion bias', 'Family history bias', 'Recall bias', 'Observer bias'];
+  const first = id === 'src1';
+  return [[id, first ? 'Five sources: 1 to 3' : 'Five sources: 4 and 5', (m, D) => {
+    const p = panel(0);
+    const MK = first ? ['s1', 's2', 's3'] : ['s4', 's5'], T0 = MK.map(k => m(k)), base = first ? 0 : 3;
+    // window of source i (0-based, global): [on, off]
+    const win = i => { const j = i - base; return j < 0 ? [-1, -1] : j >= T0.length ? [1e9, 1e9] : [T0[j], j + 1 < T0.length ? T0[j + 1] : D + 1]; };
+    say(p, 'Five sources of information bias', 960, 92, .1, { size: 38, fill: SC.information, weight: 800 });
+    const cards = NAMES.map((nm, i) => noteCard(p, { x: 270, y: 200 + 110 * i, w: 440, title: nm, num: i + 1, color: SC.information, size: 22, o: 0 }));
+    const sc = [0, 1, 2, 3, 4].map(() => G(p, { o: 0 }));
+    // 1: bedside against telephone
+    const bed = {};
+    { const g = sc[0];
+      statIcon(g, 'bed', { x: 820, y: 440, size: 230, color: SC.blanket }); tok(g, 760, 372, 80, SC.outlier); bed.cl = tok(g, 640, 420, 140, SC.information, 'clipboard');
+      bed.waves = [0, 1].map(() => mk('circle', { cx: 1250, cy: 410, r: 70, fill: 'none', stroke: SC.information, 'stroke-width': 3 }, g));
+      bed.tick = mk('circle', { cx: 700, cy: 470, r: 7, fill: SC.cream }, g);
+      txt(g, 'cases: at the bedside', 760, 570, { size: 26, fill: SC.outlier, weight: 800 });
+      statIcon(g, 'phone', { x: 1250, y: 410, size: 130, color: SC.information }); tok(g, 1380, 420, 140, SC.good);
+      txt(g, 'controls: by telephone', 1310, 570, { size: 26, fill: SC.good, weight: 800 });
+      txt(g, 'two ways of asking: two different answers', 1040, 680, { size: 26, fill: SC.cream, weight: 800 }); }
+    // 2: diagnostic suspicion
+    const sus = { found: [], hidden: [] };
+    { const g = sc[1];
+      [[850, 'people who use drugs', SC.sample, 'found'], [1300, 'everyone else', SC.dim, 'hidden']].forEach(([cx, lab, col, kind]) => {
+        mk('circle', { cx, cy: 430, r: 150, fill: 'none', stroke: col, 'stroke-width': 3, 'stroke-dasharray': '10 8' }, g);
+        txt(g, lab, cx, 255, { size: 26, fill: col, weight: 800 });
+        for (let i = 0; i < 8; i++) {
+          const a = i / 8 * 2 * Math.PI, tk = tok(g, r1(cx + 92 * Math.cos(a)), r1(430 + 86 * Math.sin(a)), 56, SC.data);
+          if ([1, 4, 6].includes(i)) sus[kind].push(tk);
+        }
+      });
+      sus.mag = G(g); statIcon(sus.mag, 'magnifier', { size: 110, color: SC.sample });
+      sus.f1 = txt(g, 'HIV found: 3', 850, 640, { size: 26, fill: SC.outlier, weight: 800, o: 0 });
+      sus.f2 = txt(g, 'not searched: cases missed', 1300, 640, { size: 26, fill: SC.dim, weight: 800, o: 0 });
+      sus.cap = txt(g, 'more found where doctors look harder', 1075, 730, { size: 26, fill: SC.cream, weight: 800, o: 0 }); }
+    // 3: family history
+    const fam = {};
+    { const g = sc[2];
+      tok(g, 760, 470, 140, SC.outlier).ring(1); tok(g, 960, 480, 120, SC.data);
+      fam.b1 = speech(g, { x: 860, y: 300, w: 300, text: 'rheumatoid arthritis', size: 22, tail: -1, color: SC.outlier });
+      txt(g, 'affected family: hears the diagnosis', 860, 600, { size: 24, fill: SC.outlier, weight: 800 });
+      tok(g, 1250, 470, 140, SC.data); tok(g, 1450, 480, 120, SC.data);
+      fam.b2 = speech(g, { x: 1350, y: 300, w: 140, text: '…', size: 30, tail: -1, color: SC.dim });
+      txt(g, 'healthy family: hears nothing', 1350, 600, { size: 24, fill: SC.dim, weight: 800 });
+      fam.cap = txt(g, 'information flows differently', 1100, 700, { size: 26, fill: SC.cream, weight: 800, o: 0 });
+      fam.dots = [0, 1, 2].map(() => mk('circle', { cx: 800, cy: 470, r: 8, fill: SC.outlier }, g));
+      fam.stop = txt(g, '✕', 1105, 475, { size: 40, fill: SC.dim, weight: 800, o: 0 }); }
+    // 4: recall
+    const rec = {};
+    { const g = sc[3];
+      tok(g, 800, 580, 140, SC.outlier); tok(g, 1300, 580, 140, SC.good);
+      rec.b1 = thought(g, { x: 840, y: 330, rx: 190, ry: 115, tx: 800, ty: 500, color: SC.outlier });
+      rec.icons = [['cigarette', -110, -35], ['cup', -10, -55], ['pill', 95, -35], ['drop', -60, 45], ['sun', 50, 45]].map(([k, dx, dy]) => statIcon(rec.b1, k, { x: dx, y: dy, size: 54, color: SC.sample, o: 0 }));
+      rec.b2 = thought(g, { x: 1330, y: 360, rx: 100, ry: 68, tx: 1300, ty: 500, color: SC.good });
+      statIcon(rec.b2, 'cup', { size: 54, color: SC.sample });
+      txt(g, 'case: searches memory hard', 800, 700, { size: 24, fill: SC.outlier, weight: 800 });
+      txt(g, 'healthy: remembers less', 1300, 700, { size: 24, fill: SC.good, weight: 800 }); }
+    // 5: observer
+    const obs = {};
+    { const g = sc[4];
+      obs.who = tok(g, 1060, 300, 130, SC.information, 'clipboard');
+      [-70, 0, 70].forEach(dx => { tok(g, 820 + dx, 560, 80, SC.independent); tok(g, 1300 + dx, 560, 80, SC.data); });
+      obs.ring = mk('circle', { cx: 820, cy: 560, r: 130, fill: 'none', stroke: SC.information, 'stroke-width': 9 }, g);
+      mk('circle', { cx: 1300, cy: 560, r: 130, fill: 'none', stroke: SC.information, 'stroke-width': 2, 'stroke-dasharray': '6 8' }, g);
+      obs.arr = arrowAB(g, [1010, 350], [910, 445], { color: SC.information, w: 7 }); arrowAB(g, [1110, 350], [1210, 445], { color: SC.information, w: 2, dash: '6 6', head: 12 });
+      txt(g, 'exposed: watched closely', 820, 735, { size: 24, fill: SC.independent, weight: 800 });
+      txt(g, 'not exposed: watched loosely', 1300, 735, { size: 24, fill: SC.cream, weight: 800 }); }
+    clockRun(t => {
+      const t1 = T0[0];
+      cards.forEach((c, i) => {
+        const [a, b] = win(i), on = first ? ramp(t, .3 + .25 * i, .7 + .25 * i) : 1;
+        fade(c, on); c.glow(hold(t, a, b)); c.tick(i < base ? 1 : ramp(t, b, b + .4));
+        c.dim(i >= base && t >= a && t < b ? 0 : ramp(t, t1 - .2, t1 + .2) * (1 - hold(t, a, b)));
+      });
+      sc.forEach((g, i) => { const [a, b] = win(i); fade(g, hold(t, a + .2, b + .2, .4)); });
+      if (first) {
+        const ta = T0[1];
+        const sw = ramp(t, ta + 3.0, ta + 6.4), ang = lerp(-2.4, 2.6, sw);
+        pose(sus.mag, 850 + 70 * Math.cos(ang), 430 + 70 * Math.sin(ang));
+        sus.found.forEach((tk, i) => tk.tint(SC.outlier, ramp(t, ta + 3.8 + 1 * i, ta + 4.2 + 1 * i)));
+        sus.hidden.forEach(tk => tk.ring(.8 * ramp(t, ta + 7.6, ta + 8.1), SC.dim));
+        fade(sus.f1, ramp(t, ta + 6.4, ta + 6.8)); fade(sus.f2, ramp(t, ta + 7.6, ta + 8.0)); fade(sus.cap, ramp(t, ta + 8.2, ta + 8.6));
+        const tf = T0[2], u0 = Math.max(0, t - T0[0]), uf = Math.max(0, t - T0[2]);
+        // 1: the interviewer leans to the bed and a call goes out on the phone
+        pose(bed.cl, 640 + 10 * Math.sin(u0 * 2.2), 420);
+        const cyc = (u0 * .7) % 1, kk = io(cyc);
+        setAt(bed.tick, 'cx', r1(lerp(700, 830, kk))); setAt(bed.tick, 'cy', r1(lerp(470, 450, kk))); setAt(bed.tick, 'opacity', r3(Math.sin(Math.PI * cyc)));
+        bed.waves.forEach((w, i) => { const c = (u0 * .6 + i * .5) % 1; setAt(w, 'r', r1(lerp(50, 110, c))); setAt(w, 'opacity', r3(.8 * (1 - c))); });
+        // 3: the diagnosis travels to the affected relatives only
+        fam.dots.forEach((d, i) => { const c = (uf * .55 + i / 3) % 1, on = ramp(t, tf + 2.6, tf + 3.0); setAt(d, 'cx', r1(lerp(800, 925, c))); setAt(d, 'opacity', r3(on * Math.sin(Math.PI * c))); });
+        fade(fam.stop, ramp(t, tf + 4.2, tf + 4.6));
+        fade(fam.b1, ramp(t, tf + 7.6, tf + 8.0)); fade(fam.b2, ramp(t, tf + 9.4, tf + 9.8)); fade(fam.cap, ramp(t, tf + 2.8, tf + 3.2));
+      } else {
+        fade(rec.b1, ramp(t, 2.2, 2.6)); rec.icons.forEach((e, i) => fade(e, ramp(t, 2.6 + .45 * i, 2.9 + .45 * i)));
+        fade(rec.b2, ramp(t, 5.2, 5.6));
+        // 5: the observer's gaze goes to the exposed group again and again
+        const to = T0[1], c5 = Math.max(0, t - to - .4), sw5 = Math.sin(c5 * 2.6);
+        setAt(obs.ring, 'r', r1(130 + 5 * sw5)); setAt(obs.ring, 'stroke-width', r1(9 + 2.5 * sw5));
+        pose(obs.who, 1060 - 18 * (.5 + .5 * sw5) * ramp(t, to + .6, to + 1), 300);
+      }
+    }, D);
+  }]];
+}
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

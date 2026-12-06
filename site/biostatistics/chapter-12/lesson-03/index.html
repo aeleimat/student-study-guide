@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 12, Lesson 3: Judging Associations: Hill's Criteria — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 12 (Bias and judgment of association), lesson 3, the book's last lesson: a clinic's filing
+// cabinet (smokers and lung cancer) and the chapter's bias tree; association is not causation; three types of association
+// (spurious, indirect, real); check 1; Hill's nine criteria as a 3 × 3 board, in three rows (time order, strength,
+// consistency; dose-response bars computed from made-up cases and people, specificity, plausibility; coherence, a
+// randomized trial, analogy); check 2; the nine used on a new drug and a rash; the bias tree closed with the nine under
+// "causal"; practice. Plan, errata and beats: books/biostatistics/chapters/chapter-12/lesson-03.md.
+const CHAPTER = { number: 1203, label: '12, lesson 3', title: 'Judging Associations: Hill’s Criteria', minutes: 6, language: 'en', lead: false };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+const r3 = v => Math.round(clamp01(v) * 1000) / 1000;
+function pose(e, x, y, o) {
+  const s = st(e), X1 = r1(x), Y1 = r1(y), O = o == null ? s.o : r3(o);
+  if (s.x !== X1 || s.y !== Y1 || s.o !== O) put(e, { x: X1, y: Y1, o: O });
+  return e;
+}
+function fade(e, o) { const O = r3(o); if (st(e).o !== O) put(e, { o: O }); return e; }
+function scl(e, s) { const S1 = Math.round(s * 1000) / 1000; if (st(e).s !== S1) put(e, { s: S1 }); return e; }
+function popAt(c, x, y, t, t0, t1 = 1e9) { const k = ramp(t, t0, t0 + .3); pose(c, x, y - 14 * (1 - out(k)), k * (1 - ramp(t, t1 - .4, t1))); return c; }
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+const chipAt = (p, text, x, y, color = SC.cream, size = 22) => labelChip(p, text, { x, y, color, size, o: 0 });
+const checkMark = (p, x, y, color = SC.good, sz = 14, o = 0) => { const g = G(p, { x, y, o }); path(g, `M${-sz} 0L${-sz * .3} ${sz * .7}L${sz} ${-sz * .8}`, { stroke: color, 'stroke-width': 6, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); return g; };
+const crossMark = (p, x, y, sz = 18, o = 0) => { const g = G(p, { x, y, o }); path(g, `M${-sz} ${-sz}L${sz} ${sz}M${sz} ${-sz}L${-sz} ${sz}`, { stroke: SC.bad, 'stroke-width': 7, 'stroke-linecap': 'round' }); return g; };
+const setA = (e, k, v) => { if (e.getAttribute(k) !== String(v)) e.setAttribute(k, v); };
+// a straight arrow whose shaft draws from its tail: .set(k)
+function arrowAB(p, [x1, y1], [x2, y2], { color = SC.cream, w = 5, head = 16, dash = false, o = 1 } = {}) {
+  const g = G(p, { o });
+  const ln = path(g, 'M0 0', { stroke: color, 'stroke-width': w, fill: 'none', ...(dash ? { 'stroke-dasharray': '10 8' } : {}) });
+  const hd = path(g, 'M0 0', { fill: color });
+  const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  let last = -1;
+  g.set = k => {
+    const K = Math.round(clamp01(k) * 500) / 500;
+    if (K === last) return g; last = K;
+    const ex = x1 + (x2 - x1) * K, ey = y1 + (y2 - y1) * K, sx = ex - ux * head * .8, sy = ey - uy * head * .8;
+    setA(ln, 'd', K > .01 ? `M${r1(x1)} ${r1(y1)}L${r1(sx)} ${r1(sy)}` : 'M0 0');
+    setA(hd, 'd', K > .01 ? `M${r1(ex)} ${r1(ey)}L${r1(ex - ux * head - uy * head * .6)} ${r1(ey - uy * head + ux * head * .6)}L${r1(ex - ux * head + uy * head * .6)} ${r1(ey - uy * head - ux * head * .6)}Z` : 'M0 0');
+    return g;
+  };
+  return g.set(1);
+}
+// a rounded box with a label (and an optional second line)
+function nodeBox(p, label, x, y, { w = 170, h = 54, color = SC.cream, size = 22, sub, fill = SC.card } = {}) {
+  const g = G(p, { x, y });
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 14, fill, stroke: color, 'stroke-width': 3 }, g);
+  T(g, label, { y: sub ? -4 : size * .36, size, anchor: 'middle', weight: 800 });
+  if (sub) T(g, sub, { y: size * .95, size: size * .72, anchor: 'middle', weight: 600, fill: SC.dim });
+  return g;
+}
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+// made-up dose-response data: lung cancer cases among 2,000 people in each band of smoking years, over one year
+const DOSE = [['never', 2, 2000], ['1–9', 6, 2000], ['10–19', 14, 2000], ['20–29', 30, 2000], ['30+', 52, 2000]];
+const RATE = DOSE.map(([, c, n]) => c / n * 1000);          // 1, 3, 7, 15, 26 per 1,000 a year
+const YMAX = 30;
+// strength: two links, % ill without and with the exposure; a small bias of the same size beside each
+const WEAK = [10, 12], STRONG = [2, 30], BIAS = 3;
+const ratioOf = ([a, b]) => b / a;                          // 1.2 and 15
+// the trial: 12 people randomized (by a coin) into two arms of 6; who falls ill in each arm
+const ARM = Array.from({ length: 12 }, (_, i) => i).sort((a, b) => sHash(a, 7) - sHash(b, 7)).reduce((m, id, j) => { m[id] = j < 6 ? 0 : 1; return m; }, {});
+const SEAT = {}; [0, 1].forEach(a => Object.keys(ARM).map(Number).filter(i => ARM[i] === a).sort((x, y) => x - y).forEach((id, j) => { SEAT[id] = j; }));
+const ILL = [3, 1];                                          // the first ILL[a] seats of arm a fall ill
+const illIn = a => Object.keys(ARM).map(Number).filter(i => ARM[i] === a && SEAT[i] < ILL[a]).length;
+// Hill's nine
+const NINE = [
+  ['Temporal sequence', 'Cause comes first?', 'time order'],
+  ['Strength', 'How strong is the effect?', 'strength'],
+  ['Consistency', 'Seen by others too?', 'consistency'],
+  ['Biological gradient', 'More exposure, more outcome?', 'dose-response'],
+  ['Specificity', 'Only this outcome?', 'specificity'],
+  ['Biological plausibility', 'Does it make sense?', 'plausibility'],
+  ['Coherence', 'Fits existing knowledge?', 'coherence'],
+  ['Experimental evidence', 'A randomized trial done?', 'experiment'],
+  ['Analogy', 'Like a known link?', 'analogy'],
+];
+const ROWC = [SC.series[0], SC.series[1], SC.series[3]];
+const TYPEC = { spurious: SC.spurious, indirect: SC.indirect, causal: SC.causal };
+
+/* ---------- page-local pieces ---------- */
+// one of Hill's nine on the board: number disc, name and question (shown by .fill), row-colour edge (.tint),
+// .glow, .must (the heavier frame of criterion 1), .tick, .dim
+function slot(p, i, { x, y, w = 440, h = 140, size = 26 }) {
+  const color = ROWC[Math.floor(i / 3)], [name, q] = NINE[i];
+  const g = G(p, { x, y }), body = G(g);
+  const halo = mk('rect', { x: -w / 2 - 9, y: -h / 2 - 9, width: w + 18, height: h + 18, rx: 28, fill: color, 'fill-opacity': .16, stroke: color, 'stroke-width': 3, 'stroke-opacity': .6 }, body); put(halo, { o: 0 });
+  const must = mk('rect', { x: -w / 2 - 7, y: -h / 2 - 7, width: w + 14, height: h + 14, rx: 26, fill: 'none', stroke: SC.sample, 'stroke-width': 8 }, body); put(must, { o: 0 });
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 20, fill: '#0b1626', stroke: SC.cardEdge, 'stroke-width': 3, 'stroke-dasharray': '10 7' }, body);
+  const edge = mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 20, fill: SC.card, stroke: color, 'stroke-width': 3.5 }, body); put(edge, { o: 0 });
+  const dx = -w / 2 + 44;
+  mk('circle', { cx: dx, cy: 0, r: 26, fill: color }, body);
+  T(body, String(i + 1), { x: dx, y: 10, size: 28, anchor: 'middle', weight: 800, fill: SC.board });
+  const txt = G(body, { o: 0 });
+  T(txt, name, { x: dx + 42, y: -6, size, weight: 800 });
+  T(txt, q, { x: dx + 42, y: size + 4, size: Math.round(size * .8), weight: 600, fill: SC.dim });
+  const tk = checkMark(g, w / 2 - 30, -h / 2 + 30, SC.good, 15);
+  const mt = G(g, { x: -w / 2 + 52, y: -h / 2 - 4, o: 0 });
+  mk('rect', { x: -40, y: -17, width: 80, height: 34, rx: 17, fill: SC.sample }, mt);
+  T(mt, 'must', { y: 8, size: 21, anchor: 'middle', weight: 800, fill: SC.board });
+  const S0 = { fill: 0, tint: 0, glow: 0, must: 0, tick: 0, dim: 0 };
+  const redraw = () => { fade(txt, S0.fill); fade(edge, Math.max(S0.tint, S0.fill)); fade(halo, S0.glow); fade(must, S0.must); fade(mt, S0.must); fade(tk, S0.tick); fade(body, 1 - .6 * S0.dim); };
+  const set = key => k => { S0[key] = r3(k); redraw(); return g; };
+  return Object.assign(g, { fill: set('fill'), tint: set('tint'), glow: set('glow'), must: set('must'), tick: set('tick'), dim: set('dim') });
+}
+// the 3 × 3 board
+function board(p, { x0 = 330, y0 = 330, dx = 470, dy = 180, w = 440, h = 150, size = 26 } = {}) {
+  return NINE.map((_, i) => slot(p, i, { x: x0 + dx * (i % 3), y: y0 + dy * Math.floor(i / 3), w, h, size }));
+}
+// one row of three as a strip across the top (the criteria beats)
+function strip(p, row) { return [0, 1, 2].map(j => slot(p, row * 3 + j, { x: 310 + 490 * j, y: 118, w: 470, h: 120 }).tint(1)); }
+
+// an association between an exposure and an outcome, by type: 'spurious' (a dashed grey link), 'indirect' (a third
+// variable above, with arrows to both), 'causal' (a solid green arrow); origin between the two boxes
+function assocLink(p, kind, { x = 0, y = 0, s = 1, third = 'third variable', ex = 'exposure', oc = 'outcome' } = {}) {
+  const g = G(p, { x, y, s }), c = TYPEC[kind];
+  const parts = {};
+  if (kind === 'spurious') { parts.link = arrowAB(g, [-38, 10], [38, 10], { color: c, w: 4, head: 0, dash: true }); parts.cross = crossMark(g, 0, 10, 16); }
+  if (kind === 'indirect') {
+    parts.link = arrowAB(g, [-38, 10], [38, 10], { color: SC.faint, w: 4, head: 0, dash: true });
+    parts.third = G(g, { o: 1 });
+    nodeBox(parts.third, third, 0, -90, { w: 210, h: 52, color: c, size: 21 });
+    parts.a1 = arrowAB(parts.third, [-40, -62], [-112, -20], { color: c, w: 4, head: 14 });
+    parts.a2 = arrowAB(parts.third, [40, -62], [112, -20], { color: c, w: 4, head: 14 });
+  }
+  if (kind === 'causal') parts.link = arrowAB(g, [-38, 10], [40, 10], { color: c, w: 6, head: 18 });
+  nodeBox(g, ex, -125, 10, { w: 160, color: SC.independent });
+  nodeBox(g, oc, 125, 10, { w: 160, color: SC.dependent });
+  return Object.assign(g, parts);
+}
+const TYPES = [['spurious', 'Spurious (false)'], ['indirect', 'Indirect'], ['causal', 'Real (causal)']];
+// the three types stacked (quick check 1 and practice)
+function threeTypes(p, cx, ys = [250, 475, 700], s = .72) {
+  TYPES.forEach(([k, title], i) => {
+    T(p, title, { x: cx, y: ys[i] - (k === 'indirect' ? 112 : 50), size: 26, anchor: 'middle', weight: 800, fill: TYPEC[k] });
+    assocLink(p, k, { x: cx, y: ys[i] - (k === 'indirect' ? 0 : 20), s });
+  });
+}
+
+// the dose-response chart: bars of the computed rates on a 0 … YMAX axis, value labels, cases-of-people under each,
+// a dashed trend line through the tops. Origin at the plot's bottom-left. .bar(i, k) grows bar i; .trend(k)
+function doseChart(p, { x = 0, y = 0, s = 1, w = 880, h = 430, counts = true } = {}) {
+  const g = G(p, { x, y, s }), n = DOSE.length, slotW = w / n, bw = slotW * .62, py = v => -v / YMAX * h, cx = i => slotW * (i + .5);
+  path(g, `M0 ${-h - 16}V0H${w + 10}`, { stroke: SC.ink, 'stroke-width': 3, fill: 'none' });
+  for (let v = 0; v <= YMAX; v += 10) {
+    if (v) path(g, `M0 ${py(v)}H${w}`, { stroke: SC.rule, 'stroke-width': 1.5 });
+    T(g, String(v), { x: -14, y: py(v) + 8, size: 22, anchor: 'end', weight: 700, fill: SC.dim });
+  }
+  const yl = T(g, 'cases per 1,000 a year', { x: 0, y: 0, size: 22, anchor: 'middle', weight: 700, fill: SC.dim }); put(yl, { x: -70, y: -h / 2, r: -90 });
+  T(g, 'years of smoking', { x: w / 2, y: counts ? 104 : 70, size: 24, anchor: 'middle', weight: 800, fill: SC.cream });
+  const bars = DOSE.map(([lab, c, nn], i) => {
+    T(g, lab, { x: cx(i), y: 34, size: 22, anchor: 'middle', weight: 800 });
+    if (counts) T(g, `${c} of ${sFmt(nn)}`, { x: cx(i), y: 62, size: 18, anchor: 'middle', weight: 600, fill: SC.dim });
+    const r = mk('rect', { x: r1(cx(i) - bw / 2), y: 0, width: r1(bw), height: 0, fill: SC.positive }, g);
+    const v = T(g, sFmt(RATE[i]), { x: cx(i), y: py(RATE[i]) - 12, size: 26, anchor: 'middle', weight: 800, o: 0 });
+    return { r, v, k: -1 };
+  });
+  const pts = RATE.map((v, i) => [cx(i), py(v) - 44]);
+  const tr = path(g, 'M0 0', { stroke: SC.cream, 'stroke-width': 3.5, 'stroke-dasharray': '12 9', fill: 'none' });
+  let tk = -1;
+  return Object.assign(g, {
+    bar(i, k) { const K = r3(k), b = bars[i]; if (K !== b.k) { b.k = K; const hh = r1(-py(RATE[i]) * io(K)); setA(b.r, 'y', -hh); setA(b.r, 'height', hh); fade(b.v, ramp(K, .7, 1)); } return g; },
+    trend(k) {
+      const K = r3(k); if (K === tk) return g; tk = K;
+      const u = K * (pts.length - 1), m = Math.floor(u), f = u - m, L = pts.slice(0, m + 1);
+      if (m < pts.length - 1) L.push([lerp(pts[m][0], pts[m + 1][0], f), lerp(pts[m][1], pts[m + 1][1], f)]);
+      setA(tr, 'd', K > .002 ? 'M' + L.map(q => r1(q[0]) + ' ' + r1(q[1])).join('L') : 'M0 0');
+      return g;
+    },
+  });
+}
+
+// a pair of bars (% ill without and with the exposure) on a shared scale, with the ratio computed; origin at the base
+// centre. .grow(k); .ratio(k); .bias(k) a small amber block of BIAS points drops onto the lower bar
+const PXP = 13;   // px per percentage point (30 % → 390 px)
+function barPair(p, vals, title, { x, y }) {
+  const g = G(p, { x, y }), bw = 120, xs = [-75, 75], cols = [SC.none, SC.positive];
+  path(g, 'M-170 0H170', { stroke: SC.ink, 'stroke-width': 3 });
+  T(g, title, { y: -500, size: 30, anchor: 'middle', weight: 800 });
+  const rt = T(g, 'ratio = ' + sFmt(ratioOf(vals), vals[1] / vals[0] % 1 ? 1 : 0), { y: -462, size: 26, anchor: 'middle', weight: 800, fill: SC.sample, o: 0 });
+  const B = vals.map((v, i) => {
+    T(g, ['without', 'with'][i], { x: xs[i], y: 32, size: 21, anchor: 'middle', weight: 700, fill: SC.dim });
+    const r = mk('rect', { x: xs[i] - bw / 2, y: 0, width: bw, height: 0, fill: cols[i] }, g);
+    const t = T(g, sFmt(v) + ' %', { x: xs[i], y: -v * PXP - 12, size: 24, anchor: 'middle', weight: 800, o: 0 });
+    return { r, t, v };
+  });
+  const blk = G(g, { o: 0 });
+  mk('rect', { x: xs[0] - bw / 2, y: -BIAS * PXP, width: bw, height: BIAS * PXP, rx: 6, fill: SC.confounder, stroke: SC.board, 'stroke-width': 2 }, blk);
+  T(blk, 'bias', { x: xs[0], y: -BIAS * PXP / 2 + 7, size: 20, anchor: 'middle', weight: 800, fill: SC.board });
+  const S0 = { grow: 0, ratio: 0, bias: 0 };
+  const redraw = () => {
+    B.forEach((b, i) => { const k = io(ramp(S0.grow, i * .3, i * .3 + .7)), hh = r1(b.v * PXP * k); setA(b.r, 'y', -hh); setA(b.r, 'height', hh); fade(b.t, ramp(k, .8, 1) * (i === 0 ? 1 - ramp(S0.bias, 0, .2) : 1)); });
+    fade(rt, S0.ratio);
+    pose(blk, 0, -B[0].v * PXP - 50 * (1 - out(S0.bias)), ramp(S0.bias, .25, .5));
+  };
+  redraw();
+  const set = key => k => { S0[key] = r3(k); redraw(); return g; };
+  return Object.assign(g, { grow: set('grow'), ratio: set('ratio'), bias: set('bias') });
+}
+
+// a lung pair (human), origin at the trachea's base
+function lungs(p, { x, y, s = 1, color = SC.nominal }) {
+  const g = G(p, { x, y, s });
+  path(g, 'M0 -160V-100M0 -100L-30 -70M0 -100L30 -70', { stroke: SC.sheet, 'stroke-width': 10, fill: 'none', 'stroke-linecap': 'round' });
+  path(g, 'M-26 -80C-70 -100 -140 -40 -140 50C-140 120 -100 140 -50 128C-26 122 -20 90 -20 -60Z', { fill: color, 'fill-opacity': .55, stroke: color, 'stroke-width': 4 });
+  path(g, 'M26 -80C70 -100 140 -40 140 50C140 120 100 140 50 128C26 122 20 90 20 -60Z', { fill: color, 'fill-opacity': .55, stroke: color, 'stroke-width': 4 });
+  return g;
+}
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'Is it real?', (m, D) => {
+  const p = panel(0), tC = m('clinic'), tR = m('tree'), tA = m('ask');
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tC - .6, .5);
+  T(ttl, 'BIOSTATISTICS · CHAPTER 12 · LESSON 3', { x: 800, y: 330, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Judging Associations', { x: 800, y: 420, size: 66, anchor: 'middle', weight: 800 });
+  T(ttl, 'Hill’s criteria', { x: 800, y: 480, size: 34, fill: SC.dim, anchor: 'middle', weight: 600 });
+  // the clinic: a filing cabinet, smokers, lung cancer
+  const cl = G(p, { o: 0 });
+  path(cl, 'M0 735H1600', { stroke: SC.rule, 'stroke-width': 4 });
+  const cab = filingCabinet(cl, { x: 330, y: 560, s: 1.1, labels: ['A – H', 'I – P', 'Q – Z'] });
+  const sm = G(cl, { o: 0 });
+  const toks = [0, 1, 2].map(i => personToken(sm, { x: 700 + 95 * i, y: 520, h: 120 }));
+  statIcon(sm, 'cigarette', { x: 795, y: 400, size: 70, color: SC.cream });
+  labelChip(sm, 'smokers', { x: 795, y: 640, color: SC.independent, size: 24 });
+  const ln = arrowAB(cl, [930, 520], [1090, 520], { color: SC.dim, w: 3, head: 0, dash: true }).set(0);
+  const lc = G(cl, { o: 0 });
+  lungs(lc, { x: 1230, y: 530, s: .8 });
+  labelChip(lc, 'lung cancer', { x: 1230, y: 640, color: SC.dependent, size: 24 });
+  // the bias tree from lessons 1 and 2
+  const trG = G(p, { o: 0 });
+  const tree = biasTree(trG, { x: 800, y: 520 }).states({ association: 'hidden' }, 1);
+  // the question
+  const ask = G(p, { o: 0 });
+  labelChip(ask, 'smoking', { x: 500, y: 690, color: SC.independent, size: 30 });
+  labelChip(ask, 'lung cancer', { x: 1100, y: 690, color: SC.dependent, size: 30 });
+  arrowAB(ask, [600, 690], [970, 690], { color: SC.dim, w: 4, head: 0, dash: true });
+  const qm = G(ask, { x: 785, y: 690 }); const qmi = G(qm);
+  mk('circle', { r: 44, fill: SC.board, stroke: SC.sample, 'stroke-width': 4 }, qmi);
+  T(qmi, '?', { y: 22, size: 64, anchor: 'middle', weight: 800, fill: SC.sample });
+  T(ask, 'association… but is it real?', { x: 800, y: 820, size: 32, anchor: 'middle', weight: 800, fill: SC.cream });
+  clockRun(t => {
+    fade(cl, ramp(t, tC - .2, tC + .4) * (1 - ramp(t, tR - .3, tR + .2)));
+    cab.open(1, ramp(t, tC + .4, tC + 1.2)).files(ramp(t, tC + .8, tC + 1.4));
+    fade(sm, ramp(t, 9.2, 9.7)); toks.forEach((k, i) => k.look('gold', ramp(t, 9.6 + .3 * i, 10 + .3 * i)));
+    fade(lc, ramp(t, 10.4, 10.9)); ln.set(ramp(t, 11, 12));
+    fade(trG, ramp(t, tR, tR + .6) * (1 - .6 * ramp(t, tA, tA + .5)));
+    tree.glow('selection', ramp(t, 16.2, 16.6)).glow('information', ramp(t, 17.4, 17.8)).glow('confounding', ramp(t, 18.7, 19.1));
+    fade(ask, ramp(t, tA + .3, tA + .9));
+    scl(qmi, 1 + .14 * Math.max(0, Math.sin((t - tA) * 4)) * ramp(t, tA + 1, tA + 1.5));
+  }, D);
+}],
+
+/* ---------- types ---------- */
+['types', 'Three types of association', (m, D) => {
+  const p = panel(0), tT = m('three'), tS = m('spur'), tI = m('ind'), tR = m('real'), tH = m('how');
+  const ban = G(p, { o: 0 }); show(ban, .2, .5);
+  box(ban, 260, 62, 1080, 76, { stroke: SC.sample, rx: 38 });
+  T(ban, 'Statistical association does not imply causation', { x: 800, y: 112, size: 34, anchor: 'middle', weight: 800, fill: SC.sample });
+  // two things rising together
+  const ru = G(p, { o: 0 });
+  path(ru, 'M520 300V650H1080', { stroke: SC.ink, 'stroke-width': 3, fill: 'none' });
+  const L1 = [[540, 600], [680, 560], [820, 500], [960, 450], [1060, 400]], L2 = [[540, 620], [680, 590], [820, 540], [960, 470], [1060, 430]];
+  const pl = (L, k) => { const u = k * (L.length - 1), mm = Math.floor(u), f = u - mm, Q = L.slice(0, mm + 1); if (mm < L.length - 1) Q.push([lerp(L[mm][0], L[mm + 1][0], f), lerp(L[mm][1], L[mm + 1][1], f)]); return k > .002 ? 'M' + Q.map(q => r1(q[0]) + ' ' + r1(q[1])).join('L') : 'M0 0'; };
+  const c1 = path(ru, 'M0 0', { stroke: SC.positive, 'stroke-width': 5, fill: 'none' }), c2 = path(ru, 'M0 0', { stroke: SC.dependent, 'stroke-width': 5, fill: 'none' });
+  T(ru, 'coffee drunk', { x: 1090, y: 392, size: 24, weight: 800, fill: SC.positive });
+  T(ru, 'heart disease', { x: 1090, y: 448, size: 24, weight: 800, fill: SC.dependent });
+  T(ru, 'time', { x: 800, y: 690, size: 22, anchor: 'middle', weight: 700, fill: SC.dim });
+  const rs = say(p, 'rising together is not proof of cause', 800, 780, 6.4, { size: 30, fill: SC.cream, weight: 800 }); hide(rs, tT - .6, .4);
+  // the three panels
+  const X = [300, 800, 1300];
+  const pans = TYPES.map(([k, title], i) => {
+    const g = G(p, { o: 0 });
+    box(g, X[i] - 230, 255, 460, 490, { stroke: TYPEC[k], sw: 3 });
+    T(g, title, { x: X[i], y: 305, size: 30, anchor: 'middle', weight: 800, fill: TYPEC[k] });
+    const a = assocLink(g, k, { x: X[i], y: 480 });
+    return { g, a };
+  });
+  const [ps, pi, pc] = pans.map(q => q.a);
+  const sch = [['selection bias', SC.selection], ['information bias', SC.information], ['chance', SC.chance]].map(([s1, c]) => chipAt(pans[0].g, s1, X[0], 0, c, 20));
+  const ich = chipAt(pans[1].g, 'confounding', X[1], 600, SC.confounder, 22);
+  const icap = G(pans[1].g, { o: 0 }); T(icap, 'the link is there,', { x: X[1], y: 665, size: 22, anchor: 'middle', weight: 700, fill: SC.dim }); T(icap, 'a third variable is behind both', { x: X[1], y: 695, size: 22, anchor: 'middle', weight: 700, fill: SC.dim });
+  const scap = G(pans[0].g, { o: 0 }); T(scap, 'the link is not really there', { x: X[0], y: 720, size: 20, anchor: 'middle', weight: 700, fill: SC.dim });
+  const ccap = G(pans[2].g, { o: 0 }); T(ccap, 'the exposure truly', { x: X[2], y: 610, size: 24, anchor: 'middle', weight: 700, fill: SC.dim }); T(ccap, 'produces the outcome', { x: X[2], y: 642, size: 24, anchor: 'middle', weight: 700, fill: SC.dim });
+  const hb = G(p, { o: 0 }); box(hb, 560, 778, 480, 70, { stroke: SC.causal, rx: 35 }); T(hb, 'Hill’s criteria: which is real?', { x: 800, y: 823, size: 28, anchor: 'middle', weight: 800, fill: SC.causal });
+  const LIT = [[tS, tI], [tI, tR], [tR, D + 1]];
+  clockRun(t => {
+    fade(ru, ramp(t, .8, 1.2) * (1 - ramp(t, tT - .6, tT - .2)));
+    c1.setAttribute('d', pl(L1, ramp(t, 1.4, 4))); c2.setAttribute('d', pl(L2, ramp(t, 1.8, 4.4)));
+    const after = ramp(t, tS, tS + .4), endDim = ramp(t, tH, tH + .5);
+    pans.forEach(({ g }, i) => {
+      const lit = hold(t, LIT[i][0], LIT[i][1]), pre = 1 - .6 * after * (1 - lit);
+      fade(g, ramp(t, tT + .3 * i, tT + .3 * i + .5) * lerp(pre, i === 2 ? 1 : .4, endDim));
+    });
+    sch.forEach((c, i) => popAt(c, X[0], 590 + 44 * i, t, [18.2, 19.3, 21.3][i]));
+    fade(ps.cross, ramp(t, 22.5, 22.9)); fade(scap, ramp(t, 22.6, 23));
+    popAt(ich, X[1], 600, t, 27.3); fade(icap, ramp(t, 29, 29.4));
+    fade(pi.third, ramp(t, tI + .3, tI + .7)); pi.a1.set(ramp(t, 29.2, 30)); pi.a2.set(ramp(t, 29.4, 30.2));
+    pc.link.set(ramp(t, tR + .4, tR + 1.4)); fade(ccap, ramp(t, 35.8, 36.2));
+    fade(hb, ramp(t, 42.3, 42.8));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  threeTypes(p, 320);
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-indirect', prompt: ['Coffee drinkers get more heart disease, but smoking explains it: smokers drink more coffee. Which type of association is that?'],
+  build: choice([['Spurious (false)'], ['Indirect'], ['Real (causal)']], 1,
+    'Right. Smoking is linked to both coffee and heart disease: an indirect association, through a confounder.',
+    ['Spurious comes from bias or chance. Here the link is in the data: a third variable drives it.', null,
+      'Smoking explains the link, so coffee is not the cause.']),
+}], done) }],
+
+/* ---------- hill ---------- */
+['hill', 'Nine questions', (m, D) => {
+  const p = panel(0), tG = m('guide'), tN = m('nine');
+  say(p, 'Is the link causal? Nine questions', 800, 110, .3, { size: 44, weight: 800 });
+  const S9 = board(p, { y0: 350 });
+  const sl = chipAt(p, 'slide: “determine the strength”', 560, 205, SC.dim, 24);
+  const jd = chipAt(p, 'better: judge if it is causal', 1080, 205, SC.causal, 24);
+  const gd = chipAt(p, 'guides, not a scorecard', 800, 205, SC.sample, 26);
+  clockRun(t => {
+    S9.forEach((s, i) => { fade(s, ramp(t, .6 + .35 * i, 1 + .35 * i)); s.tint(ramp(t, tN + .3 + .5 * Math.floor(i / 3), tN + .7 + .5 * Math.floor(i / 3))); s.glow(i < 3 ? hold(t, tN + 2.2, D + 1) : 0); s.must(i === 0 ? ramp(t, 17.6, 18) : 0); });
+    popAt(sl, 560, 205, t, 7.0, tG - .4); sl.strike(ramp(t, 10.5, 10.8));
+    popAt(jd, 1080, 205, t, 10.9, tG - .4);
+    popAt(gd, 800, 205, t, tG + .2);
+  }, D);
+}],
+
+/* ---------- g1 ---------- */
+['g1', 'Time order, strength, consistency', (m, D) => {
+  const p = panel(0), tS = m('str'), tC = m('con'), tD = m('g1done');
+  const SL = strip(p, 0);
+  // 1: time order
+  const tm = G(p, { o: 0 });
+  const ax = arrowAB(tm, [200, 500], [1400, 500], { color: SC.dim, w: 4, head: 18 }).set(0);
+  T(tm, 'time', { x: 1400, y: 545, size: 24, anchor: 'end', weight: 700, fill: SC.dim });
+  const d1 = G(tm, { x: 450, y: 500, o: 0 }); mk('circle', { r: 16, fill: SC.independent }, d1); T(d1, 'smoking starts', { y: -36, size: 28, anchor: 'middle', weight: 800, fill: SC.independent });
+  const d2 = G(tm, { x: 1150, y: 500, o: 0 }); mk('circle', { r: 16, fill: SC.dependent }, d2); T(d2, 'lung cancer', { y: -36, size: 28, anchor: 'middle', weight: 800, fill: SC.dependent });
+  const br = G(tm, { o: 0 }); path(br, 'M470 560V580H1130V560', { stroke: SC.cream, 'stroke-width': 3, fill: 'none' }); T(br, 'years later', { x: 800, y: 616, size: 24, anchor: 'middle', weight: 700 });
+  const cf = G(tm, { o: 0 }); checkMark(cf, 640, 420, SC.good, 16, 1); T(cf, 'cause first', { x: 666, y: 430, size: 26, weight: 800, fill: SC.good });
+  const sw = G(tm, { o: 0 });
+  path(sw, 'M560 760H1040', { stroke: SC.faint, 'stroke-width': 4 });
+  mk('circle', { cx: 640, cy: 760, r: 13, fill: SC.dependent }, sw); T(sw, 'cancer', { x: 640, y: 735, size: 22, anchor: 'middle', weight: 800, fill: SC.dependent });
+  mk('circle', { cx: 960, cy: 760, r: 13, fill: SC.independent }, sw); T(sw, 'smoking', { x: 960, y: 735, size: 22, anchor: 'middle', weight: 800, fill: SC.independent });
+  crossMark(sw, 800, 760, 18, 1); T(sw, 'never after', { x: 800, y: 820, size: 24, anchor: 'middle', weight: 800, fill: SC.bad });
+  // 2: strength
+  const sg = G(p, { o: 0 });
+  const bw = barPair(sg, WEAK, 'a weak link', { x: 480, y: 760 }), bs = barPair(sg, STRONG, 'a strong link', { x: 1120, y: 760 });
+  const cw = T(sg, 'a small bias could explain it', { x: 480, y: 840, size: 24, anchor: 'middle', weight: 800, fill: SC.confounder, o: 0 });
+  const cs = T(sg, 'too big to explain away', { x: 1120, y: 840, size: 24, anchor: 'middle', weight: 800, fill: SC.good, o: 0 });
+  // 3: consistency
+  const cn = G(p, { o: 0 });
+  const PX = [260, 620, 980, 1340], ICON = ['clipboard', 'tablet', 'phone', 'microscope'], WHERE = ['a clinic', 'a village', 'a city', 'a factory'];
+  const pans = PX.map((x, i) => {
+    const g = G(cn, { o: 0 });
+    box(g, x - 160, 250, 320, 470, { stroke: SC.series[i % 6] });
+    T(g, 'team ' + (i + 1), { x, y: 298, size: 28, anchor: 'middle', weight: 800 });
+    T(g, WHERE[i], { x, y: 330, size: 22, anchor: 'middle', weight: 600, fill: SC.dim });
+    [0, 1, 2].forEach(j => personToken(g, { x: x - 70 + 70 * j, y: 400, h: 60, color: SC.series[(i + 2) % 6] }));
+    statIcon(g, ICON[i], { x, y: 505, size: 74, color: SC.series[(i + 1) % 6] });
+    const up = G(g, { o: 0 }); arrowAB(up, [x - 40, 660], [x - 40, 580], { color: SC.good, w: 7, head: 22 }); T(up, 'risk', { x: x - 14, y: 632, size: 26, weight: 800, fill: SC.good });
+    return { g, up };
+  });
+  const cc = [['different people', 29.6], ['different settings', 31.8], ['different instruments', 33.6]].map(([s1, a], i) => ({ c: chipAt(cn, s1, 330 + 470 * i, 790, SC.cream, 24), a }));
+  clockRun(t => {
+    SL.forEach((s, i) => { const a = [0, tS, tC][i]; s.fill(ramp(t, a + .1, a + .6)); s.glow(Math.max(hold(t, a, [tS, tC, tD][i]), hold(t, tD + .4 * i, D + 1))); s.must(i === 0 ? ramp(t, .1, .6) : 0); });
+    fade(tm, ramp(t, .6, 1) * (1 - ramp(t, tS - .5, tS - .1)));
+    ax.set(ramp(t, .8, 1.8)); fade(d1, ramp(t, 2.2, 2.6)); fade(d2, ramp(t, 3.2, 3.6)); fade(br, ramp(t, 4.4, 4.8)); fade(cf, ramp(t, 4.8, 5.2)); fade(sw, ramp(t, 7.6, 8));
+    fade(sg, ramp(t, tS, tS + .3) * (1 - ramp(t, tC - .4, tC)));
+    bw.grow(ramp(t, tS + .8, tS + 2.2)); bs.grow(ramp(t, tS + 1.4, tS + 2.8));
+    bw.ratio(ramp(t, 14.4, 14.8)); bs.ratio(ramp(t, 14.4, 14.8));
+    bw.bias(ramp(t, 18.8, 19.6)); bs.bias(ramp(t, 19.4, 20.2));
+    fade(cw, ramp(t, 20.2, 20.6)); fade(cs, ramp(t, 20.8, 21.2));
+    fade(cn, ramp(t, tC, tC + .3));
+    pans.forEach(({ g, up }, i) => { fade(g, ramp(t, 23.8 + .45 * i, 24.2 + .45 * i)); pose(up, 0, -7 * Math.max(0, Math.sin((t - 34 - .5 * i) * 4)) * ramp(t, 34, 34.4) * (1 - ramp(t, 38.5, 39)), ramp(t, 27.6 + .35 * i, 28 + .35 * i)); });
+    cc.forEach(({ c, a }, i) => popAt(c, 330 + 470 * i, 790, t, a));
+  }, D);
+}],
+
+/* ---------- g2 ---------- */
+['g2', 'Dose-response, specificity, plausibility', (m, D) => {
+  const p = panel(0), tB = m('bars'), tSp = m('spec'), tP = m('plaus');
+  const SL = strip(p, 1);
+  // 4: dose-response
+  const ch = G(p, { o: 0 });
+  const dc = doseChart(ch, { x: 380, y: 720 });
+  const ex = G(ch, { o: 0 }); statIcon(ex, 'cigarette', { x: 560, y: 510, size: 56, color: SC.cream }); T(ex, 'the slide’s example: years of smoking', { x: 610, y: 520, size: 26, weight: 800 });
+  const cap = T(ch, 'made-up numbers: lung cancer cases per 1,000 people a year', { x: 400, y: 268, size: 22, weight: 700, fill: SC.dim, o: 0 });
+  const BT = [16.03, 17.67, 19.96, 22.28, 24.57];
+  // 5: specificity
+  const spG = G(p, { o: 0 });
+  const idl = G(spG, { o: 0 });
+  T(idl, 'the ideal: one cause, one effect', { x: 420, y: 320, size: 28, anchor: 'middle', weight: 800 });
+  nodeBox(idl, 'exposure', 420, 440, { w: 200, color: SC.independent, size: 24 });
+  const ia = arrowAB(idl, [420, 472], [420, 588], { color: SC.cream, w: 5 });
+  nodeBox(idl, 'outcome', 420, 620, { w: 200, color: SC.dependent, size: 24 });
+  const rl = G(spG, { o: 0 });
+  T(rl, 'real life', { x: 1150, y: 320, size: 28, anchor: 'middle', weight: 800 });
+  nodeBox(rl, 'smoking', 1150, 410, { w: 190, color: SC.independent, size: 24 });
+  const OUT = [['lung cancer', 950], ['heart disease', 1160], ['stroke', 1370]];
+  OUT.forEach(([s1, x]) => nodeBox(rl, s1, x, 550, { w: 190, color: SC.dependent, size: 22 }));
+  const oa = OUT.map(([, x]) => arrowAB(rl, [1150 + (x - 1150) * .12, 440], [x - (x - 1150) * .1, 520], { color: SC.cream, w: 4, head: 14 }));
+  const inn = G(rl, { o: 0 });
+  [['radon', 830], ['asbestos', 1060]].forEach(([s1, x]) => nodeBox(inn, s1, x, 700, { w: 170, color: SC.confounder, size: 22 }));
+  const ia2 = [830, 1060].map(x => arrowAB(inn, [x, 672], [950 + (x - 950) * .35, 580], { color: SC.confounder, w: 4, head: 14 }));
+  const tidy = say(spG, 'rarely this tidy: no specificity does not rule out a cause', 800, 830, 41.6, { size: 26, fill: SC.sample, weight: 800 });
+  void tidy;
+  // 6: plausibility
+  const plG = G(p, { o: 0 });
+  T(plG, 'a cell', { x: 430, y: 300, size: 26, anchor: 'middle', weight: 800, fill: SC.dim });
+  mk('circle', { cx: 430, cy: 530, r: 170, fill: '#1d3a52', stroke: SC.continuous, 'stroke-width': 4 }, plG);
+  mk('circle', { cx: 470, cy: 540, r: 62, fill: '#2c4568', stroke: SC.dev, 'stroke-width': 4 }, plG);
+  path(plG, 'M435 520Q450 500 465 520T495 520T525 520M435 560Q450 540 465 560T495 560T525 560', { stroke: SC.dev, 'stroke-width': 4, fill: 'none' });
+  const smoke = Array.from({ length: 8 }, (_, i) => mk('circle', { r: 9, fill: SC.none }, plG));
+  const spark = G(plG, { x: 490, y: 540, o: 0 }); path(spark, 'M0 -30L8 -8L30 0L8 8L0 30L-8 8L-30 0L-8 -8Z', { fill: SC.outlier });
+  const CH = [['smoke chemicals', 370], ['damage the cell’s DNA', 520], ['cells grow out of control', 670]];
+  const chB = CH.map(([s1, y]) => { const g = G(plG, { o: 0 }); nodeBox(g, s1, 1130, y, { w: 380, h: 64, color: SC.dev, size: 26 }); return g; });
+  const chA = [0, 1].map(j => arrowAB(plG, [1130, CH[j][1] + 34], [1130, CH[j + 1][1] - 34], { color: SC.cream, w: 4, head: 14 }));
+  const mech = chipAt(plG, 'a rational mechanism', 1130, 800, SC.good, 26);
+  clockRun(t => {
+    SL.forEach((s, i) => { const a = [0, tSp, tP][i]; s.fill(ramp(t, a + .1, a + .6)); s.glow(hold(t, a, [tSp, tP, D + 1][i])); });
+    fade(ch, ramp(t, 4.8, 5.3) * (1 - ramp(t, tSp, tSp + .4)));
+    fade(ex, ramp(t, 7.4, 7.8) * (1 - ramp(t, tB - .4, tB)));
+    fade(cap, ramp(t, tB + .2, tB + .6));
+    BT.forEach((a, i) => dc.bar(i, ramp(t, a + .1, a + .9)));
+    dc.trend(ramp(t, 27.5, 29.3));
+    fade(spG, ramp(t, tSp + .4, tSp + .8) * (1 - ramp(t, tP - .4, tP)));
+    fade(idl, ramp(t, 31.6, 32)); ia.set(ramp(t, 35.8, 36.6));
+    fade(rl, ramp(t, 39.4, 39.8)); oa.forEach((a, i) => a.set(ramp(t, 39.8 + .3 * i, 40.4 + .3 * i)));
+    fade(inn, ramp(t, 40.8, 41.2)); ia2.forEach((a, i) => a.set(ramp(t, 41 + .3 * i, 41.6 + .3 * i)));
+    fade(plG, ramp(t, tP, tP + .4));
+    smoke.forEach((c, i) => {
+      const k = ramp(t, 46 + .25 * i, 48.4 + .25 * i), y0 = 380 + 40 * (i % 4), x0 = 120 + 30 * (i % 3);
+      setA(c, 'cx', r1(lerp(x0, 430 + 30 * Math.cos(i), io(k)))); setA(c, 'cy', r1(lerp(y0, 540 + 40 * Math.sin(i * 1.7), io(k))));
+      fade(c, ramp(t, 45.6 + .25 * i, 46 + .25 * i));
+    });
+    fade(spark, ramp(t, 49, 49.4));
+    chB.forEach((g, i) => fade(g, ramp(t, 49.7 + 1.4 * i, 50.1 + 1.4 * i)));
+    chA.forEach((a, i) => a.set(ramp(t, 50.3 + 1.4 * i, 51 + 1.4 * i)));
+    popAt(mech, 1130, 800, t, 53.6);
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'lung cancer and years of smoking', { x: 320, y: 200, size: 24, anchor: 'middle', weight: 800 });
+  { const dq = doseChart(p, { x: 130, y: 610, s: .52, counts: false }).trend(1); DOSE.forEach((_, i) => dq.bar(i, 1)); }
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-gradient', prompt: ['The more years people smoke, the higher their rate of lung cancer climbs, step by step. Which of Hill’s criteria is this?'],
+  build: choice([['Temporal sequence'], ['Specificity'], ['Biological gradient'], ['Analogy']], 2,
+    'Right. More exposure, more outcome: the biological gradient, or dose-response relationship.',
+    ['Temporal sequence asks whether the cause came first, not how much of it.', 'Specificity asks whether the exposure leads only to this outcome.', null,
+      'Analogy compares with a similar, known association.']),
+}], done) }],
+
+/* ---------- g3 ---------- */
+['g3', 'Coherence, experiment, analogy', (m, D) => {
+  const p = panel(0), tE = m('exp'), tA = m('ana');
+  const SL = strip(p, 2);
+  // 7: coherence
+  const co = G(p, { o: 0 });
+  const kn = G(co, { o: 0 });
+  [['book', 640], ['flask', 800], ['microscope', 960]].forEach(([k, x]) => statIcon(kn, k, { x, y: 420, size: 90, color: SC.series[3] }));
+  T(kn, 'existing theory and knowledge', { x: 800, y: 530, size: 30, anchor: 'middle', weight: 800 });
+  const an = G(co, { o: 0 });
+  T(an, 'lab animals', { x: 430, y: 300, size: 28, anchor: 'middle', weight: 800 });
+  const cells = Array.from({ length: 8 }, (_, i) => {
+    const x = 210 + 56 * i;
+    mk('rect', { x, y: 520, width: 50, height: 90, rx: 8, fill: '#2c4568', stroke: SC.continuous, 'stroke-width': 3 }, an);
+    const red = mk('rect', { x, y: 520, width: 50, height: 90, rx: 8, fill: SC.outlier, 'fill-opacity': .5 }, an); put(red, { o: 0 });
+    const cil = [0, 1, 2].map(j => path(an, 'M0 0', { stroke: SC.continuous, 'stroke-width': 3.5, 'stroke-linecap': 'round' }));
+    return { x, red, cil };
+  });
+  T(an, 'bronchial lining', { x: 430, y: 650, size: 22, anchor: 'middle', weight: 700, fill: SC.dim });
+  const puff = Array.from({ length: 6 }, (_, i) => mk('circle', { r: 10, fill: SC.none }, an));
+  const dmg = T(an, 'smoke damages it', { x: 430, y: 700, size: 26, anchor: 'middle', weight: 800, fill: SC.outlier, o: 0 });
+  const hu = G(co, { o: 0 });
+  T(hu, 'humans', { x: 1170, y: 300, size: 28, anchor: 'middle', weight: 800 });
+  lungs(hu, { x: 1170, y: 520, s: .95 });
+  const tum = mk('circle', { cx: 1100, cy: 560, r: 16, fill: SC.outlier, stroke: SC.board, 'stroke-width': 3 }, hu); put(tum, { o: 0 });
+  T(hu, 'higher cancer risk', { x: 1170, y: 700, size: 26, anchor: 'middle', weight: 800, fill: SC.dependent });
+  const fit = G(co, { o: 0 }); mk('circle', { cx: 800, cy: 540, r: 46, fill: SC.card, stroke: SC.good, 'stroke-width': 4 }, fit); checkMark(fit, 800, 540, SC.good, 18, 1); T(fit, 'coherent', { x: 800, y: 630, size: 28, anchor: 'middle', weight: 800, fill: SC.good });
+  // 8: experiment
+  const xp = G(p, { o: 0 });
+  const coin = G(xp, { x: 800, y: 270 }); const coinI = G(coin); statIcon(coinI, 'coin', { size: 80, color: SC.sample });
+  const TK = Array.from({ length: 12 }, (_, i) => personToken(xp, { x: 0, y: 0, h: 64 }));
+  const armX = [450, 1150];
+  const seatXY = id => { const a = ARM[id], j = SEAT[id]; return [armX[a] - 140 + 140 * (j % 3), 610 + 95 * Math.floor(j / 3)]; };
+  const al = [chipAt(xp, 'exposure', armX[0], 520, SC.independent, 24), chipAt(xp, 'no exposure (control)', armX[1], 520, SC.cream, 24)];
+  const ct = [0, 1].map(a => T(xp, `${illIn(a)} of 6 ill`, { x: armX[a], y: 820, size: 30, anchor: 'middle', weight: 800, fill: SC.outlier, o: 0 }));
+  const rct = chipAt(xp, 'randomized controlled study', 800, 360, SC.sample, 24);
+  // 9: analogy
+  const aG = G(p, { o: 0 });
+  const kr = G(aG, { o: 0 }), nr = G(aG, { o: 0 });
+  labelChip(kr, 'known', { x: 270, y: 420, color: SC.good, size: 24 });
+  nodeBox(kr, 'cigarette smoke', 640, 420, { w: 300, h: 64, color: SC.independent, size: 26 });
+  arrowAB(kr, [800, 420], [985, 420], { color: SC.cream, w: 5 });
+  nodeBox(kr, 'lung cancer', 1150, 420, { w: 300, h: 64, color: SC.dependent, size: 26 });
+  labelChip(nr, 'new', { x: 270, y: 640, color: SC.sample, size: 24 });
+  nodeBox(nr, 'second-hand smoke', 640, 640, { w: 300, h: 64, color: SC.independent, size: 26 });
+  arrowAB(nr, [800, 640], [985, 640], { color: SC.cream, w: 5, dash: true });
+  nodeBox(nr, 'lung cancer?', 1150, 640, { w: 300, h: 64, color: SC.dependent, size: 26 });
+  const sim = G(aG, { o: 0 }); T(sim, '≈', { x: 640, y: 548, size: 60, anchor: 'middle', weight: 800, fill: SC.sample }); T(sim, 'similar', { x: 690, y: 543, size: 26, weight: 800, fill: SC.sample });
+  const acap = say(aG, 'a known link makes a similar one more believable', 800, 790, 34.6, { size: 28, fill: SC.cream, weight: 800 });
+  void acap;
+  clockRun(t => {
+    SL.forEach((s, i) => { const a = [0, tE, tA][i]; s.fill(ramp(t, a + .1, a + .6)); s.glow(hold(t, a, [tE, tA, D + 1][i])); });
+    fade(co, ramp(t, .4, .8) * (1 - ramp(t, tE - .4, tE)));
+    fade(kn, ramp(t, 2.9, 3.4) * (1 - ramp(t, 9, 9.4)));
+    fade(an, ramp(t, 9.5, 9.9)); fade(hu, ramp(t, 12.6, 13)); fade(fit, ramp(t, 14.6, 15));
+    cells.forEach((c, i) => {
+      const dk = i >= 2 ? ramp(t, 10.8 + .15 * i, 11.6 + .15 * i) : 0;
+      fade(c.red, dk);
+      c.cil.forEach((e, j) => { const cx = c.x + 10 + 15 * j, L = 26 * (1 - .75 * dk); setA(e, 'd', `M${cx} 520L${r1(cx + 6 * dk)} ${r1(520 - L)}`); });
+    });
+    puff.forEach((c, i) => { const k = ramp(t, 9.8 + .2 * i, 11 + .2 * i); setA(c, 'cx', r1(260 + 70 * i)); setA(c, 'cy', r1(lerp(360, 490, k))); fade(c, ramp(t, 9.8 + .2 * i, 10 + .2 * i) * (1 - ramp(t, 11 + .2 * i, 11.4 + .2 * i))); });
+    fade(dmg, ramp(t, 11.6, 12)); fade(tum, ramp(t, 13.6, 14));
+    fade(xp, ramp(t, tE, tE + .4) * (1 - ramp(t, tA - .4, tA)));
+    const flip = ramp(t, 20.2, 21.4);
+    pose(coin, 800, 270 - 40 * Math.sin(Math.PI * flip), 1);
+    TK.forEach((tk, i) => {
+      const k = io(ramp(t, 21.6 + .08 * i, 22.6 + .08 * i)), [sx, sy] = seatXY(i);
+      pose(tk, lerp(250 + 100 * i, sx, k), lerp(440, sy, k) - 60 * Math.sin(Math.PI * k), ramp(t, tE + .2, tE + .6));
+      const ill = SEAT[i] < ILL[ARM[i]] ? ramp(t, 24.4 + .3 * SEAT[i], 24.8 + .3 * SEAT[i]) : 0;
+      tk.look('red', ill);
+    });
+    al.forEach((c, a) => popAt(c, armX[a], 520, t, 22.8 + .3 * a));
+    ct.forEach((c, a) => fade(c, ramp(t, 25.4, 25.8)));
+    popAt(rct, 800, 360, t, 20.0, 21.6);
+    fade(aG, ramp(t, tA, tA + .4));
+    fade(kr, ramp(t, 28, 28.4)); fade(nr, ramp(t, 30.4, 30.8)); fade(sim, ramp(t, 32.4, 32.8));
+  }, D);
+}],
+
+/* ---------- use ---------- */
+['use', 'A new finding', (m, D) => {
+  const p = panel(0), tA1 = m('ask1'), tJ = m('judge');
+  const fc = G(p, { o: 0 });
+  box(fc, 420, 70, 760, 84, { stroke: SC.sample, rx: 42 });
+  statIcon(fc, 'pill', { x: 490, y: 112, size: 56, color: SC.sample });
+  T(fc, 'New finding: a new drug → a rash', { x: 830, y: 124, size: 32, anchor: 'middle', weight: 800 });
+  const S9 = board(p, { y0: 285, dy: 160, h: 136 });
+  const TICK = [5.7, 7.7, 9.0, 10.7, null, 12.9, 14.6, 16.5, null];
+  const yes = readout(p, { x: 800, y: 760, label: 'yes so far: ', value: 0, unit: ' of 9', size: 32, color: SC.good, o: 0 });
+  const j1 = say(p, 'No single criterion proves it.', 800, 750, tJ + .2, { size: 32, fill: SC.cream, weight: 800 });
+  const j2 = say(p, 'a judgement, not a calculation', 800, 815, 24.5, { size: 38, fill: SC.sample, weight: 800 });
+  void j1; void j2;
+  clockRun(t => {
+    pose(fc, 300 * (1 - out(ramp(t, .1, .8))), 0, ramp(t, .1, .5));
+    let n = 0;
+    S9.forEach((s, i) => {
+      s.fill(1); const a = TICK[i];
+      s.tick(a == null ? 0 : ramp(t, a, a + .3)); if (a != null && t >= a + .15) n++;
+      s.glow(a == null ? 0 : hold(t, a - .2, a + 1.3));
+      s.dim(a == null ? ramp(t, 17.6, 18.1) : 0);
+      fade(s, ramp(t, tA1 - 1.2 + .08 * i, tA1 - .8 + .08 * i));
+    });
+    yes.set(n); fade(yes, ramp(t, 17.9, 18.3) * (1 - ramp(t, tJ - .4, tJ)));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'The bias tree, closed', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  say(p, 'Chapter 12, closed', 800, 80, .3, { size: 40, weight: 800 });
+  const tree = biasTree(p, { x: 800, y: 380, s: .8, chance: true }).build(0);
+  const CX = 1248, COLX = [-185, 0, 185];
+  const chips = NINE.map(([, , short], i) => labelChip(p, `${i + 1} ${short}`, { x: CX + COLX[i % 3], y: 605 + 52 * Math.floor(i / 3), color: SC.causal, size: 18, o: 0 }));
+  // the nine spoken in order: each lit for its share of the sentence (by its length)
+  const L = NINE.map(n => n[2].length + 3), tot = L.reduce((a, b) => a + b, 0), W4 = [t4 + .1, 25.9];
+  const AT = L.map((_, i) => W4[0] + (W4[1] - W4[0]) * L.slice(0, i).reduce((a, b) => a + b, 0) / tot);
+  const last = say(p, 'A statistical association is only where the question starts.', 800, 830, 26.2, { size: 30, fill: SC.sample, weight: 800 });
+  void last;
+  const SH = [['bias', .3], ['selection', t2 + .8], ['information', t2 + 1.8], ['confounding', t2 + 3.6], ['spurious', t2 + 5.2], ['indirect', t2 + 6.2], ['chance', 9.8], ['causal', t3 + .3]];
+  clockRun(t => {
+    SH.forEach(([id, a]) => tree.show(id, ramp(t, a, a + .5)));
+    tree.glow(['selection', 'information', 'confounding'], ramp(t, t2 + 3.8, t2 + 4.2)).glow('spurious', ramp(t, t2 + 5.4, t2 + 5.8)).glow('indirect', ramp(t, t2 + 6.4, t2 + 6.8)).glow('chance', ramp(t, 10, 10.4));
+    tree.glow('causal', ramp(t, t3 + .5, t3 + .9)).focus('causal', ramp(t, t3 + .5, t3 + 1.1));
+    chips.forEach((c, i) => { fade(c, ramp(t, 14.2 + .12 * i, 14.5 + .12 * i)); c.lit(hold(t, AT[i], i < 8 ? AT[i + 1] + .2 : D + 1, .25)); });
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Lesson practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  at('groups', g => {
+    frame(g);
+    T(g, 'cases', { x: 1130, y: 170, size: 28, anchor: 'middle', weight: 800, fill: SC.dependent });
+    T(g, 'from one hospital', { x: 1130, y: 202, size: 20, anchor: 'middle', weight: 600, fill: SC.dim });
+    T(g, 'controls', { x: 1410, y: 170, size: 28, anchor: 'middle', weight: 800, fill: SC.independent });
+    T(g, 'from a gym', { x: 1410, y: 202, size: 20, anchor: 'middle', weight: 600, fill: SC.dim });
+    for (let i = 0; i < 6; i++) { personToken(g, { x: 1090 + 80 * (i % 2), y: 290 + 110 * Math.floor(i / 2), h: 80, color: SC.none }); personToken(g, { x: 1370 + 80 * (i % 2), y: 290 + 110 * Math.floor(i / 2), h: 80, color: SC.sample }); }
+    T(g, '≠', { x: 1270, y: 420, size: 80, anchor: 'middle', weight: 800, fill: SC.bad });
+    path(g, 'M1060 640V660H1480V640', { stroke: SC.cream, 'stroke-width': 3, fill: 'none' });
+    T(g, 'not comparable', { x: 1270, y: 700, size: 26, anchor: 'middle', weight: 800, fill: SC.bad });
+    cap(g, 'two unlike groups');
+  });
+  at('target', g => {
+    frame(g);
+    biasTarget(g, { x: 1270, y: 400, r: 190 }).centre(1).mean(1).bias(1);
+    cap(g, 'measurements off target');
+  });
+  at('conf', g => {
+    frame(g);
+    assocLink(g, 'indirect', { x: 1270, y: 440, s: 1.05, third: 'confounder' });
+    cap(g, 'a third variable to control');
+  });
+  at('three', g => { frame(g); threeTypes(g, 1270); });
+  at('crit', g => {
+    frame(g);
+    [0, 1, 2, 3].forEach(i => arrowAB(g, [1090 + 60 * i, 250], [1090 + 60 * i, 170], { color: SC.good, w: 6, head: 18 }));
+    T(g, 'four teams', { x: 1390, y: 225, size: 24, weight: 800, fill: SC.good });
+    { const dq = doseChart(g, { x: 1090, y: 520, s: .38, counts: false }); DOSE.forEach((_, i) => dq.bar(i, 1)); }
+    T(g, 'dose', { x: 1460, y: 450, size: 24, anchor: 'middle', weight: 800, fill: SC.positive });
+    [0, 1].forEach(a => [0, 1, 2].forEach(j => personToken(g, { x: (a ? 1360 : 1100) + 55 * j, y: 660, h: 54, color: a ? SC.cream : SC.independent })));
+    T(g, 'two arms', { x: 1270, y: 730, size: 24, anchor: 'middle', weight: 800, fill: SC.sample });
+  });
+  at('nine', g => {
+    frame(g);
+    NINE.forEach(([name], i) => { mk('circle', { cx: 1060, cy: 150 + 66 * i, r: 22, fill: ROWC[Math.floor(i / 3)] }, g); T(g, String(i + 1), { x: 1060, y: 159 + 66 * i, size: 24, anchor: 'middle', weight: 800, fill: SC.board }); T(g, name, { x: 1100, y: 159 + 66 * i, size: 26, weight: 700 }); });
+    cap(g, 'Hill’s nine');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('groups');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-sel', prompt: ['What is the primary cause of selection bias in research?'],
+    build: withPic('groups', choice([['an observer’s consistent reporting'], ['use of standardized instruments'], ['lack of comparability between study groups'], ['restriction of enrollment criteria'], ['matching participants on smoking status']], 2,
+      'Right. Selection bias comes from groups that are not comparable.',
+      ['Reporting by an observer is about measurement: information bias.', 'Standardized instruments control information bias.', null,
+        'Restriction is a way to control confounding.', 'Matching is a way to control confounding.'])) },
+  { id: 'p-info', prompt: ['Which best defines information bias?'],
+    build: withPic('target', choice([['bias due to the selection of participants'], ['a systematic error in measuring the exposure or outcome'], ['a distortion due to a third variable'], ['incorrect use of matching techniques'], ['random chance affecting results']], 1,
+      'Right. Information bias is a systematic error in measuring the exposure or the outcome.',
+      ['That is selection bias.', null, 'A third variable behind both is confounding.', 'Matching is a control method, not a kind of bias.', 'Chance is random error; bias is systematic.'])) },
+  { id: 'p-notctl', prompt: ['Which of these is NOT a method to control confounding in a study?'],
+    build: withPic('conf', choice([['restriction'], ['matching'], ['stratification'], ['randomization'], ['recall bias']], 4,
+      'Right. Recall bias is a kind of information bias, not a control method.',
+      ['Restriction enrols only one level of the confounder.', 'Matching pairs each case with a control alike on the confounder.', 'Stratification analyses by levels of the confounder.', 'Randomization balances confounders between groups at the design stage.', null])) },
+  { id: 'p-spur', prompt: ['Which type of association results from selection bias, information bias or chance?'],
+    build: withPic('three', choice([['spurious'], ['indirect'], ['causal'], ['dose-response'], ['biological']], 0,
+      'Right. A spurious (bogus) association comes from bias or chance.',
+      [null, 'Indirect associations stem from confounding.', 'Causal is the real association.', 'Dose-response is one of Hill’s criteria, not a type.', 'Biological is not one of the three types.'])) },
+  { id: 'p-types', prompt: ['Name the type of association.'],
+    build: withPic('three', grid([
+      { parts: ['A recall problem creates a false link'], ans: ['s'], why: 'Bias: spurious.' },
+      { parts: ['A third variable drives both'], ans: ['i'], why: 'Confounding: indirect.' },
+      { parts: ['The exposure truly produces the outcome'], ans: ['c'], why: 'Real: causal.' },
+    ], [['s', 'spurious', null, 'S'], ['i', 'indirect', null, 'I'], ['c', 'causal', null, 'C']], { multi: false, text: true })) },
+  { id: 'p-crit', prompt: ['Which of Hill’s criteria?'],
+    build: withPic('crit', grid([
+      { parts: ['Other teams see it in other settings'], ans: ['c'], why: 'Replicated.' },
+      { parts: ['More years of smoking, more cancer'], ans: ['g'], why: 'Dose-response.' },
+      { parts: ['A randomized trial agrees'], ans: ['e'], why: 'Trial evidence.' },
+    ], [['c', 'consistency', null, 'C'], ['g', 'gradient', null, 'G'], ['e', 'experiment', null, 'E']], { multi: false, text: true })) },
+  { id: 'p-not9', prompt: ['Which is NOT one of Hill’s nine criteria?'],
+    build: withPic('nine', choice([['temporal sequence'], ['analogy'], ['statistical significance (the p-value)'], ['specificity']], 2,
+      'Right. A p-value speaks to chance; it is not one of Hill’s nine.',
+      ['Temporal sequence is criterion 1, the only must.', 'Analogy is criterion 9.', null, 'Specificity is criterion 5.'])) },
+], done, 'Lesson practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 1, Lesson 1: What Statistics Is — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 1 (Introduction to Medical Statistics), lesson 1: a forty-bed ward and one bed chart; the
+// lecture's definition of statistics (five verbs on a strip, probability underneath, medical statistics); data
+// (recorded observations and measurements, three sources); a variable (rows and columns, a column that varies, one that
+// would not); quick check; population (the ward, then every patient with high blood pressure in the country, too costly
+// to reach); sample (eight of forty, their mean age against the ward's); quick check; the chapter's thread, the
+// statistics map; practice. Plan, errata and beats: books/biostatistics/chapters/chapter-01/lesson-01.md.
+const CHAPTER = { number: 101, label: '1, lesson 1', title: 'What Statistics Is', minutes: 7, language: 'en', lead: false, next: '../lesson-02/' };
+
+/* ---------- the ward's data: forty patients in bed order 1 … 40 (the plan's arrays) ---------- */
+const AGES = [40, 29, 45, 61, 23, 24, 72, 54, 26, 43, 57, 23, 78, 52, 33, 22, 25, 47, 46, 24, 35, 25, 55, 47, 23, 72, 56, 27, 34, 60, 60, 57, 23, 56, 57, 45, 23, 34, 22, 55];
+const GROUPS = 'O A A A A O A O O B O A A A O B A O AB A O O A O O O O A O A B O A O A O O O O A'.split(' ');
+const BPS = [149, 127, 143, 136, 142, 156, 134, 109, 158, 110, 165, 122, 135, 149, 147, 109, 108, 151, 149, 124, 146, 141, 148, 157, 133, 123, 150, 129, 161, 147, 127, 106, 165, 134, 127, 115, 144, 112, 136, 108];
+const NPAT = AGES.length;                                   // 40
+const PICK = [5, 8, 13, 15, 18, 25, 31, 35];                // the sample: beds 6, 9, 14, 16, 19, 26, 32, 36 (0-based)
+const ALL = AGES.map((_, i) => i);
+const WARD_MEAN = sMean(AGES), PICK_MEAN = sMean(PICK.map(i => AGES[i]));
+const CORNER = [16, 17, 18, 19, 36, 37, 38, 39];            // a careless sample: one corner of the ward
+const gcdOf = (a, b) => (b ? gcdOf(b, a % b) : a);
+const FRAC = `${PICK.length / gcdOf(PICK.length, NPAT)}/${NPAT / gcdOf(PICK.length, NPAT)}`;   // 8 of 40 = 1/5
+const GROUP_KEYS = ['O', 'A', 'B', 'AB'], GROUP_N = GROUP_KEYS.map(g => GROUPS.filter(v => v === g).length);
+const BED = i => `Bed ${i + 1}`;
+const chartRows = i => [['Age', `${AGES[i]} years`], ['Blood group', GROUPS[i]], ['Blood pressure', `${BPS[i]} mmHg`]];
+
+/* ---------- small helpers ---------- */
+const CLAMP = v => Math.max(0, Math.min(1, +v || 0));
+const rmp = (t, a, b) => CLAMP((t - a) / (b - a));
+const hold = (t, a, b, f = .4) => rmp(t, a, a + f) * (1 - rmp(t, b - f, b));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const opa = (e, o) => { const v = Math.round(CLAMP(o) * 1000) / 1000; if (st(e).o !== v) put(e, { o: v }); return e; };
+const pose = (e, x, y, o) => { const a = Math.round(x * 10) / 10, b = Math.round(y * 10) / 10, c = Math.round(CLAMP(o) * 1000) / 1000, s0 = st(e); if (s0.x !== a || s0.y !== b || s0.o !== c) put(e, { x: a, y: b, o: c }); return e; };
+const lbl = (p, str, x, y, o = {}) => T(p, str, { x, y, anchor: 'middle', weight: 700, ...o });
+const say = (p, str, x, y, t0, o = {}) => { const e = lbl(p, str, x, y, { ...o, o: 0 }); show(e, t0, .4); return e; };
+const rect = (p, x, y, w, h, { fill = SC.card, stroke = SC.cardEdge, sw = 3, rx = 18, fo = 1, dash } = {}) =>
+  mk('rect', { x, y, width: w, height: h, rx, fill, 'fill-opacity': fo, stroke, 'stroke-width': sw, ...(dash ? { 'stroke-dasharray': dash } : {}) }, p);
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+const fnum = v => (Math.round(v * 10) / 10).toFixed(1);
+// a faceless person outline (round head, rounded body), h tall, centred on (cx, cy): many in one path
+function figD(h, cx, cy) {
+  const hr = h * .19, hy = cy - h * .3, bw = h * .62, bt = cy - h * .06, bb = cy + h * .5, rr = h * .2, L = cx - bw / 2, R2 = cx + bw / 2;
+  return `M${fnum(cx - hr)} ${fnum(hy)}a${fnum(hr)} ${fnum(hr)} 0 1 0 ${fnum(2 * hr)} 0a${fnum(hr)} ${fnum(hr)} 0 1 0 ${fnum(-2 * hr)} 0Z` +
+    `M${fnum(L)} ${fnum(bb)}V${fnum(bt + rr)}Q${fnum(L)} ${fnum(bt)} ${fnum(L + rr)} ${fnum(bt)}H${fnum(R2 - rr)}Q${fnum(R2)} ${fnum(bt)} ${fnum(R2)} ${fnum(bt + rr)}V${fnum(bb)}Z`;
+}
+// a crowd of tokens on a jittered grid inside [x0, y0, x1, y1], leaving out a hole; split into rings by distance from
+// (cx, cy) so it can grow outwards. Returns one group per ring.
+function crowd(p, { box: [x0, y0, x1, y1], hole, sp = 80, h = 40, rings = 3, cx = 800, cy = 450, color = SC.population }) {
+  const pts = [];
+  for (let y = y0 + sp / 2, r = 0; y < y1; y += sp, r++) for (let x = x0 + sp / 2 + (r % 2) * sp / 2; x < x1; x += sp) {
+    const px = x + (sHash(pts.length, 4) - .5) * sp * .4, py = y + (sHash(pts.length, 5) - .5) * sp * .4;
+    if (hole && px > hole[0] && px < hole[2] && py > hole[1] && py < hole[3]) { pts.push(null); continue; }
+    pts.push([px, py]);
+  }
+  const dmax = Math.max(...pts.filter(Boolean).map(([x, y]) => Math.hypot((x - cx) / 1.6, y - cy)));
+  const ds = Array.from({ length: rings }, () => '');
+  pts.forEach(q => { if (!q) return; const j = Math.min(rings - 1, Math.floor(Math.hypot((q[0] - cx) / 1.6, q[1] - cy) / dmax * rings)); ds[j] += figD(h, q[0], q[1]); });
+  return ds.map(d => { const g = G(p, { o: 0 }); path(g, d, { fill: color }); return g; });
+}
+// a small grid of tokens, some of them gold (the sample): one path per colour
+function tokenGrid(p, { x, y, cols, rows, sp, h, gold = [] }) {
+  const set = new Set(gold); let a = '', b = '';
+  for (let i = 0; i < cols * rows; i++) { const px = x + (i % cols - (cols - 1) / 2) * sp, py = y + (Math.floor(i / cols) - (rows - 1) / 2) * sp * 1.05; if (set.has(i)) b += figD(h, px, py); else a += figD(h, px, py); }
+  if (a) path(p, a, { fill: SC.population });
+  if (b) path(p, b, { fill: SC.sample });
+}
+// the first k of n indices in a fixed shuffled order (a deterministic "random" pick)
+const pickOf = (n, k, seed) => Array.from({ length: n }, (_, i) => i).sort((a, b) => sHash(a, seed) - sHash(b, seed)).slice(0, k);
+// a speech bubble with its tail pointing down
+function bubble(p, str, x, y, { size = 30, color = SC.cream } = {}) {
+  const g = G(p, { x, y, o: 0 }), w = uiW(str, size) * 1.12 + 56, hh = size * 2.1;
+  path(g, `M${-w / 2 + 18} ${-hh / 2}H${w / 2 - 18}Q${w / 2} ${-hh / 2} ${w / 2} ${-hh / 2 + 18}V${hh / 2 - 18}Q${w / 2} ${hh / 2} ${w / 2 - 18} ${hh / 2}H${24}L0 ${hh / 2 + 26}L${-14} ${hh / 2}H${-w / 2 + 18}Q${-w / 2} ${hh / 2} ${-w / 2} ${hh / 2 - 18}V${-hh / 2 + 18}Q${-w / 2} ${-hh / 2} ${-w / 2 + 18} ${-hh / 2}Z`,
+    { fill: SC.card, stroke: color, 'stroke-width': 3 });
+  lbl(g, str, 0, size * .36, { size, fill: SC.ink });
+  return g;
+}
+const redX = (p, x, y, r = 22) => { const g = G(p, { x, y, o: 0 }); mk('circle', { r, fill: SC.bad }, g); path(g, `M${-r * .45} ${-r * .45}L${r * .45} ${r * .45}M${r * .45} ${-r * .45}L${-r * .45} ${r * .45}`, { stroke: '#fff', 'stroke-width': Math.max(3, r * .22) }); return g; };
+const greenTick = (p, x, y, r = 20) => { const g = G(p, { x, y, o: 0 }); mk('circle', { r, fill: SC.good }, g); path(g, `M${-r * .45} 0L${-r * .1} ${r * .4}L${r * .5} ${-r * .4}`, { stroke: SC.board, 'stroke-width': Math.max(3, r * .24) }); return g; };
+// an arrow from (x1, y1) to (x2, y2) with a filled head
+function arrowLine(p, x1, y1, x2, y2, { color = SC.cream, w = 4, head = 16 } = {}) {
+  const g = G(p, { o: 0 }), a = Math.atan2(y2 - y1, x2 - x1), bx = x2 - head * Math.cos(a), by = y2 - head * Math.sin(a);
+  path(g, `M${fnum(x1)} ${fnum(y1)}L${fnum(bx)} ${fnum(by)}`, { stroke: color, 'stroke-width': w });
+  path(g, `M${fnum(x2)} ${fnum(y2)}L${fnum(bx + head * .5 * Math.sin(a))} ${fnum(by - head * .5 * Math.cos(a))}L${fnum(bx - head * .5 * Math.sin(a))} ${fnum(by + head * .5 * Math.cos(a))}Z`, { fill: color });
+  return g;
+}
+// the forty-bed ward (two rows of twenty)
+const wardOf = (p, o = {}) => ward(p, { x: 800, y: 450, beds: NPAT, rows: 2, windows: 2, ...o });
+// the dashed ring round the ward's beds: the population of the ward
+const wardRing = p => rect(p, 26, 598, 1548, 296, { fill: 'none', stroke: SC.cream, sw: 4, rx: 30, dash: '14 10' });
+// a heading card at the top of the stage (screen space)
+function headCard(p, title, lines, { y = 16, w = 1240, color = SC.cream, t0 = .2 } = {}) {
+  const g = G(p, { o: 0 }), hh = 64 + lines.length * 38;
+  rect(g, 800 - w / 2, y, w, hh, { fill: SC.board, fo: .92, stroke: SC.rule });
+  lbl(g, title, 800, y + 48, { size: 38, weight: 800, fill: color });
+  lines.forEach((s, i) => lbl(g, s, 800, y + 90 + i * 36, { size: 26, weight: 600, fill: SC.dim }));
+  show(g, t0, .5);
+  return g;
+}
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A hospital ward', (m, D) => {
+  const p = panel(0), tW = m('ward'), tC = m('chart'), tA = m('ask');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const wd = wardOf(W);
+  const ttl = G(W, { o: 0 }); show(ttl, .2, .8); hide(ttl, tC - .6, .5);
+  lbl(ttl, 'BIOSTATISTICS · CHAPTER 1 · LESSON 1', 800, 140, { size: 24, fill: SC.dim });
+  lbl(ttl, 'What statistics is', 800, 222, { size: 62, weight: 800 });
+  lbl(ttl, 'Introduction to medical statistics', 800, 280, { size: 28, fill: SC.dim, weight: 500 });
+  const cnt = say(W, `${NPAT} beds · ${NPAT} patients · a chart on every bed`, 800, 405, tW + 2.8, { size: 28, fill: SC.cream }); hide(cnt, tC - .6, .4);
+  // push in to bed 6 and its chart
+  const [cx0, cy0] = wd.chart(5);
+  const Z = 2.6, camY = 900 - 450 / Z, camX = cx0 + (800 - 420) / Z;
+  cam.to({ x: camX, y: camY, z: Z }, tC - .3, 1.6);
+  cam.to({ x: 800, y: 450, z: 1 }, tA + 2, 1.6);
+  const ring = mk('circle', { cx: cx0, cy: cy0, r: 16, fill: 'none', stroke: SC.sample, 'stroke-width': 3 }, W); put(ring, { o: 0 });
+  const cb = clipboard(p, { x: 1110, y: 390, s: 1.25, title: BED(5), rows: chartRows(5), o: 0 });
+  show(cb, tC + .9, .5); hide(cb, tA + 1.6, .4);
+  const link = path(p, 'M0 0', { stroke: SC.sample, 'stroke-width': 3, 'stroke-dasharray': '8 7' }); put(link, { o: 0 });
+  const oneT = say(p, 'one chart = one person', 1110, 665, tA + .2, { size: 30, fill: SC.sample }); hide(oneT, tA + 1.6, .4);
+  // the questions about many people
+  const b1 = bubble(W, 'Is this ward getting older?', 470, 335), b2 = bubble(W, 'Is this treatment working?', 1130, 335);
+  show(b1, 21.1, .4); show(b2, 22.7, .4);
+  const job = say(W, 'the job of statistics', 800, 150, 24.4, { size: 46, weight: 800, fill: SC.sample });
+  void job;
+  clockRun(t => {
+    wd.fill(rmp(t, tW + .1, tW + 2.6));
+    wd.light(ALL, rmp(t, 18.4, 19.2) * (1 - rmp(t, 25.6, 26.2)), SC.glow);
+    opa(ring, hold(t, tC + .6, tA + 1.8));
+    const sc = cam.screen(cx0, cy0, t), k = hold(t, tC + 1.1, tA + 1.6);
+    const d = `M${fnum(sc[0] + 18)} ${fnum(sc[1] - 10)}L870 470`; if (link._d !== d) { link.setAttribute('d', d); link._d = d; }
+    opa(link, k);
+    cb.fill(rmp(t, tC + 1.8, tC + 4.6));
+  }, D);
+}],
+
+/* ---------- defn ---------- */
+['defn', 'The lecture’s definition', (m, D) => {
+  const p = panel(0), t5 = m('five'), tWk = m('walk'), tP = m('prob'), tM = m('med');
+  const back = G(p, { o: 0 }); tw(back, { o: .2 }, .1, .8); tw(back, { o: .45 }, 45.5, .8);
+  const wd = wardOf(back, { windows: 0 });
+  // the definition, line by line as it is read
+  const dc = G(p, { o: 0 }); show(dc, .2, .5); hide(dc, tM - .2, .4);
+  rect(dc, 90, 28, 1420, 214, { fill: SC.board, fo: .94, stroke: SC.rule });
+  lbl(dc, 'STATISTICS · THE LECTURE’S DEFINITION', 800, 70, { size: 22, fill: SC.dim });
+  const DL = ['the art and science of collecting, summarizing,', 'presenting, analyzing and evaluating conclusions from data,', 'depending on the science of probability'];
+  DL.forEach((s, i) => say(dc, s, 800, 122 + i * 44, 1.9 + i * 3.3, { size: 34, weight: 600 }));
+  // medical statistics replaces it
+  const mc = G(p, { o: 0 }); show(mc, tM + .3, .5);
+  rect(mc, 90, 28, 1420, 214, { fill: SC.board, fo: .94, stroke: SC.descriptive });
+  statIcon(mc, 'stethoscope', { x: 230, y: 135, size: 120, color: SC.descriptive });
+  T(mc, 'Medical statistics', { x: 330, y: 105, size: 44, weight: 800, fill: SC.descriptive });
+  T(mc, '= the same principles, applied in the field of medicine', { x: 330, y: 160, size: 30, weight: 600 });
+  const pat = T(mc, 'same tools; the data come from patients', { x: 330, y: 208, size: 26, weight: 600, fill: SC.dim, o: 0 }); show(pat, 45.8, .4);
+  // the five verbs
+  const XS = [175, 455, 745, 1030, 1370], NM = ['collecting', 'summarizing', 'presenting', 'analyzing', 'evaluating conclusions'];
+  const IC = ['clipboard', 'list', 'chart', 'magnifier', 'checklist'], CC = [SC.series[1], SC.series[0], SC.series[2], SC.series[3], SC.series[4]];
+  const C5 = [15.4, 16.35, 17.5, 18.45, 19.6], WK = [tWk, 24.69, 27.16, 29.58, 31.85, tP - .1];
+  const verbs = NM.map((s, i) => {
+    const g = G(p, { o: 0 });
+    statIcon(g, IC[i], { x: XS[i], y: 320, size: 62, color: CC[i] });
+    const c = labelChip(g, s, { x: XS[i], y: 405, size: 25, color: CC[i] });
+    return { g, c };
+  });
+  // while the definition is read, a dim icon for each verb appears as it is spoken (the chips come with "Count the verbs")
+  const GT = [4.0, 5.0, 6.6, 7.8, 9.0];
+  const ghosts = IC.map((ic, i) => { const g = G(p, { o: 0 }); statIcon(g, ic, { x: XS[i], y: 340, size: 74, color: CC[i] }); return g; });
+  const chev = [0, 1, 2, 3].map(i => { const a = arrowLine(p, (XS[i] + XS[i + 1]) / 2 - 16, 405, (XS[i] + XS[i + 1]) / 2 + 14, 405, { color: SC.dim, w: 3, head: 12 }); show(a, C5[i + 1], .3); return a; });
+  void chev;
+  // what each verb does on the ward (under its chip)
+  const ill = NM.map(() => G(p, { o: 0 }));
+  [0, 1, 2].forEach(j => statIcon(ill[0], 'clipboard', { x: XS[0] - 48 + j * 48, y: 530 + (j === 1 ? -10 : 0), size: 46, color: CC[0] }));
+  lbl(ill[0], `${NPAT} charts`, XS[0], 612, { size: 24, fill: CC[0] });
+  lbl(ill[1], 'average age', XS[1], 512, { size: 22, fill: SC.dim, weight: 600 });
+  lbl(ill[1], `${sFmt(WARD_MEAN)} years`, XS[1], 556, { size: 34, weight: 800, fill: CC[1], font: MATH });
+  lbl(ill[1], `from ${NPAT} ages`, XS[1], 612, { size: 22, fill: SC.dim, weight: 600 });
+  {  // blood groups as a small bar chart, counted from the data
+    const mx = Math.max(...GROUP_N), base = 580;
+    GROUP_KEYS.forEach((g, i) => {
+      const x = XS[2] - 66 + i * 44, hgt = GROUP_N[i] / mx * 80;
+      mk('rect', { x: x - 15, y: base - hgt, width: 30, height: hgt, fill: CC[2] }, ill[2]);
+      lbl(ill[2], g, x, base + 24, { size: 18, fill: SC.dim });
+      lbl(ill[2], String(GROUP_N[i]), x, base - hgt - 8, { size: 16, fill: SC.ink, font: MATH });
+    });
+    path(ill[2], `M${XS[2] - 92} ${base}H${XS[2] + 92}`, { stroke: SC.dim, 'stroke-width': 2.5 });
+    lbl(ill[2], 'blood groups', XS[2], 636, { size: 20, fill: SC.dim, weight: 600 });
+  }
+  {  // age against blood pressure for the forty patients
+    const L = XS[3] - 70, B = 590, aMin = Math.min(...AGES), aMax = Math.max(...AGES), bMin = Math.min(...BPS), bMax = Math.max(...BPS);
+    path(ill[3], `M${L} ${B - 100}V${B}H${L + 140}`, { stroke: SC.dim, 'stroke-width': 2.5 });
+    let d = ''; AGES.forEach((a, i) => { const x = L + 8 + (a - aMin) / (aMax - aMin) * 124, y = B - 8 - (BPS[i] - bMin) / (bMax - bMin) * 86; d += `M${fnum(x - 3.5)} ${fnum(y)}a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0Z`; });
+    path(ill[3], d, { fill: CC[3] });
+    statIcon(ill[3], 'magnifier', { x: L + 128, y: B - 92, size: 46, color: SC.cream });
+    lbl(ill[3], 'age · blood pressure', XS[3], 626, { size: 20, fill: SC.dim, weight: 600 });
+  }
+  rect(ill[4], XS[4] - 120, 480, 240, 110, { fill: SC.paper, stroke: SC.wood, sw: 3, rx: 10 });
+  lbl(ill[4], 'conclusion', XS[4] - 12, 520, { size: 24, fill: SC.board, weight: 800 });
+  lbl(ill[4], 'does it hold?', XS[4] - 12, 560, { size: 22, fill: '#4a5a70', weight: 700 });
+  const tk = greenTick(ill[4], XS[4] + 100, 482, 20);
+  lbl(ill[4], 'what do the data support?', XS[4], 626, { size: 20, fill: SC.dim, weight: 600 });
+  // probability underneath everything
+  const pb = G(p, { o: 0 }); show(pb, tP + .1, .5);
+  rect(pb, 90, 676, 1420, 64, { fill: SC.probability, fo: .2, stroke: SC.probability, sw: 3, rx: 32 });
+  lbl(pb, 'probability · the science of chance', 800, 719, { size: 30, weight: 800, fill: SC.probability });
+  const trust = say(p, 'how far can we trust a conclusion?', 800, 800, 38.2, { size: 30, fill: SC.cream });
+  void trust;
+  clockRun(t => {
+    ghosts.forEach((gh, i) => { const k = out(rmp(t, GT[i], GT[i] + .5)); pose(gh, 0, 26 * (1 - k), k * .55 * (1 - rmp(t, C5[i] - .1, C5[i] + .3))); });
+    verbs.forEach(({ g, c }, i) => {
+      const k = out(rmp(t, C5[i], C5[i] + .35));
+      pose(g, 0, 26 * (1 - k), k);
+      c.lit(Math.max(hold(t, C5[i], C5[i] + .9, .2), hold(t, WK[i], WK[i + 1] + .1, .3)));
+    });
+    ill.forEach((g, i) => pose(g, 0, 20 * (1 - out(rmp(t, WK[i] + .3, WK[i] + .9))), rmp(t, WK[i] + .3, WK[i] + .7)));
+    opa(tk, rmp(t, 33.2, 33.6));
+    wd.light(ALL, rmp(t, 45.8, 46.6), SC.descriptive);
+  }, D);
+  void t5;
+}],
+
+/* ---------- data ---------- */
+['data', 'Data', (m, D) => {
+  const p = panel(0), tL = m('look'), tR = m('rec'), t3 = m('three');
+  headCard(p, 'Data', ['recorded observations or measurements, collected from individuals, patients, or experiments'], { w: 1300, t0: .2 });
+  const cb = clipboard(p, { x: 430, y: 500, s: 1.3, title: BED(5), rows: chartRows(5), stamp: 'RECORDED' });
+  put(cb, { o: 0 }); show(cb, .4, .5);
+  const eye = statIcon(p, 'eye', { x: 985, y: st(cb).y, size: 64, color: SC.nominal, o: 0 });
+  const cuff = statIcon(p, 'cuff', { x: 985, y: st(cb).y, size: 64, color: SC.continuous, o: 0 });
+  const r1 = cb.row(1), r2 = cb.row(2);
+  put(eye, { x: 985, y: r1[1] }); put(cuff, { x: 985, y: r2[1] });
+  // a reading nobody wrote down
+  const nd = G(p, { o: 0 }); show(nd, 19.5, .4); hide(nd, t3 - .2, .4);
+  rect(nd, 1120, 330, 400, 150, { fill: 'none', stroke: SC.dim, sw: 3, rx: 18, dash: '10 8' });
+  lbl(nd, 'a reading said aloud,', 1320, 390, { size: 26, fill: SC.dim, weight: 600 });
+  lbl(nd, 'never written down', 1320, 428, { size: 26, fill: SC.dim, weight: 600 });
+  const nx = redX(nd, 1512, 336, 22); put(nx, { o: 1 });
+  lbl(nd, 'not data', 1320, 530, { size: 34, weight: 800, fill: SC.bad });
+  // three sources
+  const src = G(p, { o: 0 }); show(src, t3 + .2, .4);
+  lbl(src, 'data come from', 1300, 285, { size: 26, fill: SC.dim, weight: 600 });
+  const SRC = [['family', 'individuals', 'in the community', 25.3], ['bed', 'patients', 'in a clinic', 27.1], ['flask', 'experiments', 'in a laboratory', 28.6]];
+  const srcG = SRC.map(([ic, a, b, t0], i) => {
+    const g = G(src, { o: 0 }), y = 365 + i * 130;
+    statIcon(g, ic, { x: 1140, y, size: 82, color: SC.series[i + 1] });
+    T(g, a, { x: 1210, y: y - 4, size: 32, weight: 800, fill: SC.series[i + 1] });
+    T(g, b, { x: 1210, y: y + 32, size: 24, weight: 600, fill: SC.dim });
+    return { g, t0 };
+  });
+  clockRun(t => {
+    cb.tag(1, 'observation', SC.nominal, rmp(t, 10.6, 11.1));
+    cb.tag(2, 'measurement', SC.continuous, rmp(t, 15.0, 15.5));
+    cb.hiRow(1, hold(t, 10.3, 14.6), SC.nominal);
+    cb.hiRow(2, hold(t, 14.8, tR - .1), SC.continuous);
+    cb.stamp(rmp(t, tR + .4, tR + .7));
+    opa(eye, rmp(t, 11.0, 11.4) * (1 - .55 * rmp(t, tR, tR + .5)));
+    opa(cuff, rmp(t, 15.4, 15.8) * (1 - .55 * rmp(t, tR, tR + .5)));
+    srcG.forEach(({ g, t0 }) => pose(g, 30 * (1 - out(rmp(t, t0, t0 + .5))), 0, rmp(t, t0, t0 + .35)));
+  }, D);
+  void tL;
+}],
+
+/* ---------- vari ---------- */
+['vari', 'A variable', (m, D) => {
+  const p = panel(0), t3 = m('three2'), tCo = m('col'), tV = m('vals'), tS = m('same');
+  headCard(p, 'Variable', ['a characteristic that can take different values across individuals'], { w: 1100, t0: .2 });
+  const VC = [SC.independent, SC.nominal, SC.continuous];
+  const chips = ['age', 'blood group', 'blood pressure'].map((s, i) => { const c = labelChip(p, s, { x: 560 + i * 250, y: 210, size: 26, color: VC[i] }); put(c, { o: 0 }); return c; });
+  const CT = [t3 + .15, t3 + 1.0, t3 + 2.1], COLT = [15.69, 17.03, 18.66];
+  const tb = dataTable(p, { x: 590, y: 530, cols: [{ title: 'Bed', w: 100 }, { title: 'Age (years)', w: 170, color: VC[0] }, { title: 'Blood group', w: 190, color: VC[1] }, { title: 'Blood pressure (mmHg)', w: 270, color: VC[2] }],
+    rows: PICK.map(i => [i + 1, AGES[i], GROUPS[i], BPS[i]]), rowH: 42 });
+  put(tb, { o: 0 }); show(tb, tCo + .1, .4);
+  const top = 530 - tb.h / 2, left = 590 - tb.w / 2;
+  const toks = PICK.map((_, r) => personToken(p, { x: left - 42, y: top + 52 + 42 * r + 21, h: 32, o: 0 }));
+  const more = say(p, `… ${NPAT} rows in all, one per patient`, 590, top + tb.h + 40, 14.6, { size: 24, fill: SC.dim, weight: 600 });
+  void more;
+  // the age column varies
+  const ax = left + tb.w + 40, y0 = top + 52 + 10, y1 = top + tb.h - 10;
+  const va = G(p, { o: 0 });
+  path(va, `M${ax} ${y0 + 16}V${y1 - 16}`, { stroke: VC[0], 'stroke-width': 4 });
+  path(va, `M${ax} ${y0}l-11 18h22ZM${ax} ${y1}l-11 -18h22Z`, { fill: VC[0] });
+  const dv = say(p, 'different values', ax + 30, 470, 25.9, { size: 32, anchor: 'start', fill: VC[0] }); hide(dv, tS - .2, .4);
+  const vv = say(p, 'it varies: a variable', ax + 30, 520, 28.1, { size: 32, anchor: 'start', weight: 800 }); hide(vv, tS - .2, .4);
+  // the blood group column if everyone were group O
+  const gx0 = left + 100 + 170, gx1 = gx0 + 190, gy0 = top + 52, gy1 = top + tb.h;
+  const xc = G(p, { o: 0 }); show(xc, tS + 2.3, .4);
+  path(xc, `M${gx0 + 12} ${gy0 + 12}L${gx1 - 12} ${gy1 - 12}M${gx1 - 12} ${gy0 + 12}L${gx0 + 12} ${gy1 - 12}`, { stroke: SC.bad, 'stroke-width': 6 });
+  const s1 = say(p, 'every value the same', ax + 30, 440, tS + 1.6, { size: 30, anchor: 'start', fill: SC.nominal });
+  const s2 = say(p, 'nothing varies:', ax + 30, 490, tS + 3.4, { size: 30, anchor: 'start' });
+  const s3 = say(p, 'not a variable here', ax + 30, 535, tS + 4.4, { size: 30, anchor: 'start', weight: 800, fill: SC.bad });
+  void s1; void s2; void s3;
+  clockRun(t => {
+    chips.forEach((c, i) => { pose(c, 560 + i * 250, 210 + 20 * (1 - out(rmp(t, CT[i], CT[i] + .4))), rmp(t, CT[i], CT[i] + .3)); c.lit(Math.max(hold(t, CT[i], CT[i] + 1.1, .2), hold(t, COLT[i], COLT[i] + 1.5, .2), i === 0 ? hold(t, tV, tS, .3) : 0, i === 1 ? rmp(t, tS + .2, tS + .6) : 0)); });
+    tb.rows(rmp(t, tCo + 1.4, tCo + 4.6));
+    toks.forEach((e, r) => opa(e, rmp(t, tCo + 1.4 + r * .4, tCo + 1.7 + r * .4)));
+    tb.hiCol(1, Math.max(hold(t, COLT[0], COLT[0] + 1.4, .2), hold(t, tV, tS - .1, .3)), VC[0]);
+    tb.hiCol(2, Math.max(hold(t, COLT[1], COLT[1] + 1.4, .2), rmp(t, tS + .2, tS + .6) * .9), VC[1]);
+    tb.hiCol(3, hold(t, COLT[2], COLT[2] + 1.4, .2), VC[2]);
+    [0, 1, 2].forEach(r => tb.ring(r, 1, hold(t, 22.2 + r * .75, tS - .2, .2), VC[0]));
+    for (let r = 3; r < PICK.length; r++) tb.ring(r, 1, hold(t, 24.5 + (r - 3) * .15, tS - .2, .2), VC[0]);
+    opa(va, rmp(t, 25.8, 26.2) * (1 - rmp(t, tS - .2, tS + .2)));
+    PICK.forEach((i, r) => tb.swap(r, 2, GROUPS[i], 'O', GROUPS[i] === 'O' ? 0 : rmp(t, tS + .6, tS + 1.6)));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', () => {
+  const p = panel(0);
+  lbl(p, 'blood pressure, bed by bed', 320, 160, { size: 30, weight: 800 });
+  statIcon(p, 'cuff', { x: 320, y: 240, size: 80, color: SC.continuous });
+  const tb = dataTable(p, { x: 320, y: 530, cols: [{ title: 'Bed', w: 100 }, { title: 'Blood pressure (mmHg)', w: 270, color: SC.continuous }], rows: [0, 1, 2, 3, 4, 5].map(i => [i + 1, BPS[i]]), rowH: 44 });
+  tb.hiCol(1, 1, SC.continuous);
+  lbl(p, `… down to bed ${NPAT}`, 320, 530 + tb.h / 2 + 40, { size: 24, fill: SC.dim, weight: 600 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-var', prompt: ['A nurse records the blood pressure of every patient on the ward. Which word describes blood pressure?'],
+  build: choice([['population'], ['variable'], ['sample'], ['probability']], 1,
+    'Right. Blood pressure is a characteristic that takes different values from patient to patient: a variable.',
+    ['The population is the group of patients, not something measured on them.', null,
+      'A sample is a subset of the patients. Blood pressure is measured on each of them.',
+      'Probability is the science of chance underneath statistics, not a characteristic of a patient.']),
+}], done) }],
+
+/* ---------- pop ---------- */
+['pop', 'Population', (m, D) => {
+  const p = panel(0), tF = m('forty'), tWd = m('wide'), tH = m('hard');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const field = crowd(W, { box: [-1250, -720, 2850, 1620], hole: [-30, -30, 1630, 930], sp: 92, h: 52, rings: 3 });
+  const wd = wardOf(W);
+  const big = mk('ellipse', { cx: 800, cy: 470, rx: 1780, ry: 1000, fill: 'none', stroke: SC.cream, 'stroke-width': 12, 'stroke-dasharray': '50 36' }, W); put(big, { o: 0 });
+  const rg = wardRing(W); put(rg, { o: 0 }); show(rg, .6, .6);
+  const rl = G(W, { o: 0 });
+  T(rl, 'population', { x: 790, y: 582, size: 30, weight: 800, anchor: 'end' });
+  const rl2 = T(rl, `· all ${NPAT} patients on the ward`, { x: 800, y: 582, size: 30, weight: 700, fill: SC.cream, o: 0 }); show(rl2, tF + .3, .4);
+  cam.to({ x: 800, y: 470, z: .42 }, tWd + .1, 2.4);
+  headCard(p, 'Population', ['the entire group of individuals or observations', 'about which a researcher wishes to draw conclusions'], { w: 900, t0: .2 });
+  const wl = G(p, { o: 0 }); show(wl, tWd + 2.2, .5);
+  rect(wl, 330, 196, 940, 60, { fill: SC.board, fo: .9, stroke: SC.rule, rx: 30 });
+  lbl(wl, 'every patient with high blood pressure in the country', 800, 237, { size: 28, weight: 800, fill: SC.cream });
+  const dq = G(p, { o: 0 }); show(dq, 20.4, .4); hide(dq, tH - .3, .3);
+  rect(dq, 450, 700, 700, 64, { fill: SC.board, fo: .92, stroke: SC.rule, rx: 32 });
+  lbl(dq, 'the question decides the population', 800, 742, { size: 28, weight: 700 });
+  // too costly to reach everyone
+  const hc = G(p, { o: 0 }); show(hc, tH + .2, .5);
+  rect(hc, 200, 690, 1200, 176, { fill: SC.board, fo: .94, stroke: SC.rule });
+  const rs = personToken(hc, { x: 300, y: 778, h: 76, color: SC.sample, prop: 'clipboard' }); void rs;
+  const ar = arrowLine(hc, 350, 778, 600, 778, { color: SC.cream, w: 5, head: 18 }); show(ar, tH + .7, .4);
+  const bar = path(hc, 'M640 728V828', { stroke: SC.bad, 'stroke-width': 8 }, { o: 0 }); show(bar, tH + 1.2, .3);
+  const bx = redX(hc, 640, 708, 18); show(bx, tH + 1.3, .3);
+  const coin = G(hc, { o: 0 }); statIcon(coin, 'coin', { x: 770, y: 760, size: 64, color: SC.series[0] }); lbl(coin, 'money', 770, 836, { size: 22, fill: SC.dim, weight: 600 }); show(coin, 26.6, .4);
+  const clk = G(hc, { o: 0 }); statIcon(clk, 'clock', { x: 900, y: 760, size: 64, color: SC.series[1] }); lbl(clk, 'time', 900, 836, { size: 22, fill: SC.dim, weight: 600 }); show(clk, 27.2, .4);
+  const c1 = T(hc, 'too much time and money', { x: 990, y: 768, size: 28, weight: 700, o: 0 }); show(c1, 26.4, .4);
+  const c2 = T(hc, 'often impossible', { x: 990, y: 815, size: 28, weight: 800, fill: SC.bad, o: 0 }); show(c2, 29.0, .4);
+  clockRun(t => {
+    wd.light(ALL, hold(t, tF + .2, tWd + .6, .5), SC.glow);
+    field.forEach((g, j) => opa(g, rmp(t, tWd + .4 + j * .55, tWd + 1.2 + j * .55)));
+    opa(big, rmp(t, tWd + 2.0, tWd + 2.6));
+    opa(rl, rmp(t, 1.0, 1.4) * (1 - rmp(t, tWd, tWd + .5)));
+  }, D);
+}],
+
+/* ---------- samp ---------- */
+['samp', 'Sample', (m, D) => {
+  const p = panel(0), tMe = m('meas'), tHe = m('help'), tCl = m('close'), tCa = m('care');
+  const wd = wardOf(p, { windows: 0 });
+  const rg = wardRing(p); void rg;
+  T(p, `population · ${NPAT} patients`, { x: 50, y: 582, size: 26, weight: 800 });
+  const hd = G(p, { o: 0 }); show(hd, .3, .5);
+  lbl(hd, 'Sample = a subset of the population, selected for study', 800, 58, { size: 34, weight: 800, fill: SC.sample });
+  // the eight leave their beds for the sample group
+  const GX = [120, 180, 240, 300], GY = [190, 262];
+  const flyers = PICK.map((i, j) => ({ e: personToken(p, { h: 48, color: SC.sample, o: 0 }), from: wd.pt(i), to: [GX[j % 4], GY[Math.floor(j / 4)]], t0: 5.9 + j * .12 }));
+  flyers.forEach(f => f.e.glow(1));
+  const gl = G(p, { o: 0 }); show(gl, 6.9, .4);
+  rect(gl, 72, 140, 276, 168, { fill: 'none', stroke: SC.sample, sw: 3, rx: 20, dash: '10 8' });
+  lbl(gl, `sample · ${PICK.length} of ${NPAT}`, 210, 342, { size: 26, weight: 800, fill: SC.sample });
+  // the sample table
+  const tb = dataTable(p, { x: 645, y: 272, cols: [{ title: 'Bed', w: 90 }, { title: 'Age', w: 110, color: SC.independent }, { title: 'Group', w: 120, color: SC.nominal }, { title: 'BP (mmHg)', w: 140, color: SC.continuous }],
+    rows: PICK.map(i => [i + 1, AGES[i], GROUPS[i], BPS[i]]), rowH: 34, size: 19 });
+  put(tb, { o: 0 }); show(tb, tMe + .1, .4);
+  const AT = [9.75, 10.7, 11.7, 12.75, 13.8, 14.75, 15.75, 16.75];
+  // the sample tells us about the population
+  const ha = arrowLine(p, 645, 272 + tb.h / 2 + 10, 645, 592, { color: SC.sample, w: 5, head: 18 }); show(ha, tHe + .2, .4); hide(ha, tCa - .3, .4);
+  const hl = G(p, { o: 0 }); show(hl, tHe + .9, .4); hide(hl, tCa - .3, .4);
+  T(hl, 'their measurements help us', { x: 678, y: 505, size: 26, weight: 700 });
+  T(hl, 'understand the larger population', { x: 678, y: 540, size: 26, weight: 700 });
+  // the check against the whole ward
+  const bd = (str, y, color, t0) => { const g = G(p, { o: 0 }); rect(g, 1010, y - 34, 520, 60, { fill: SC.card, stroke: color, sw: 3, rx: 30 }); lbl(g, str, 1270, y + 6, { size: 28, weight: 800, fill: color }); show(g, t0, .4); return g; };
+  bd(`whole ward (${NPAT}): mean age ${sFmt(WARD_MEAN)}`, 172, SC.cream, 24.1);
+  bd(`sample (${PICK.length}): mean age ${sFmt(PICK_MEAN)}`, 252, SC.sample, 27.3);
+  say(p, `close, from only ${FRAC} of the patients`, 1270, 330, 29.7, { size: 26, fill: SC.good });
+  // a careless pick: one corner of the ward
+  const cr = G(p, { o: 0 }); show(cr, 35.4, .4);
+  CORNER.forEach(i => { const [x, y] = wd.pt(i); mk('circle', { cx: x, cy: y, r: 24, fill: 'none', stroke: SC.bad, 'stroke-width': 3.5 }, cr); });
+  rect(cr, 1240, 604, 326, 288, { fill: 'none', stroke: SC.bad, sw: 3, rx: 22, dash: '10 8' });
+  const c1 = say(p, `${CORNER.length} from one corner?`, 1300, 505, 35.6, { size: 28, fill: SC.bad, weight: 800 }); void c1;
+  const c2 = say(p, 'it tells us much less', 1300, 540, 36.6, { size: 26, weight: 700 }); void c2;
+  const c3 = say(p, 'chapter four: choosing well', 1300, 578, 39.4, { size: 26, weight: 800, fill: SC.cream }); void c3;
+  clockRun(t => {
+    wd.light(PICK, rmp(t, 5.7, 6.2), SC.sample);
+    flyers.forEach(({ e, from, to, t0 }) => {
+      const k = io(rmp(t, t0, t0 + 1.1));
+      pose(e, lerp(from[0], to[0], k), lerp(from[1], to[1], k) - Math.sin(Math.PI * k) * 90, rmp(t, t0, t0 + .2));
+    });
+    tb.rows(rmp(t, tMe + .3, tMe + 1.6));
+    tb.hiCol(1, hold(t, 9.2, tHe, .3), SC.independent);
+    AT.forEach((a, r) => tb.ring(r, 1, hold(t, a - .1, a + .9, .15), SC.independent));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', () => {
+  const p = panel(0), cols = 24, rows = 25, all = cols * rows, k = 200;
+  statIcon(p, 'house', { x: 320, y: 100, size: 70, color: SC.cardEdge });
+  lbl(p, `all ${all} patients in a hospital`, 320, 180, { size: 28, weight: 800 });
+  tokenGrid(p, { x: 320, y: 512, cols, rows, sp: 22, h: 19, gold: pickOf(all, k, 9) });
+  lbl(p, `${k} chosen for the study`, 320, 830, { size: 28, weight: 800, fill: SC.sample });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-samp', prompt: ['A researcher studies the blood pressure of 200 patients chosen from all the patients in a hospital. What are the 200 patients?'],
+  build: choice([['the population'], ['a variable'], ['a sample'], ['the data']], 2,
+    'Right. The 200 are a subset chosen for study from all the hospital’s patients: a sample.',
+    ['The population is every patient in the hospital, the whole group the conclusions are about.',
+      'A variable is a characteristic, like blood pressure, not a group of people.', null,
+      'The data are the recorded readings, not the people they came from.']),
+}], done) }],
+
+/* ---------- wrap ---------- */
+['wrap', 'The statistics map', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4'), t5 = m('w5');
+  lbl(p, 'The statistics map', 800, 96, { size: 40, weight: 800 });
+  const map = statsMap(p, { x: 800, y: 470 });
+  const cap = say(p, 'lesson two splits the right-hand side into these two branches', 800, 820, t5 + .4, { size: 28, fill: SC.cream });
+  void cap;
+  clockRun(t => {
+    // build order: patients, data | descriptive, tables, graphs, numbers | inferential, sample, population, probability
+    map.build(.2 * rmp(t, .3, 2.6) + .4 * rmp(t, t3 + .1, t3 + 2.6) + .4 * rmp(t, t4 + .1, t4 + 3.2));
+    const desc = rmp(t, t3, t3 + .5), inf = rmp(t, t4, t4 + .5);
+    map.states({ trunk: 'lit' }, rmp(t, t2, t2 + .5) * (1 - rmp(t, t3, t3 + .5)));
+    map.glow('desc', Math.max(desc * (1 - rmp(t, t4, t4 + .4)), bump(t, t5 + .2, t5 + 1.6)));
+    map.glow('inf', Math.max(inf * (1 - rmp(t, t5, t5 + .3)), bump(t, t5 + .2, t5 + 1.6)));
+    map.tick('trunk', rmp(t, 6.4, 6.8));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', () => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => rect(g, 980, 90, 580, 720, { fill: '#0b1626', stroke: SC.faint, rx: 22 });
+  const cap = (g, s, c = SC.cream) => lbl(g, s, 1270, 770, { size: 26, fill: c });
+  at('verb', g => {
+    frame(g);
+    ['clipboard', 'list', 'chart', 'magnifier', 'checklist'].forEach((ic, i) => {
+      statIcon(g, ic, { x: 1150, y: 170 + i * 110, size: 66, color: SC.series[[1, 0, 2, 3, 4][i]] });
+      rect(g, 1210, 145 + i * 110, 230, 50, { fill: 'none', stroke: SC.series[[1, 0, 2, 3, 4][i]], sw: 3, rx: 25, dash: '8 7' });
+      lbl(g, '?', 1325, 181 + i * 110, { size: 28, fill: SC.dim });
+    });
+    cap(g, 'five verbs in the definition');
+  });
+  at('med', g => {
+    frame(g);
+    statIcon(g, 'chart', { x: 1150, y: 360, size: 130, color: SC.series[2] });
+    lbl(g, '+', 1270, 382, { size: 70, weight: 800 });
+    statIcon(g, 'stethoscope', { x: 1395, y: 360, size: 140, color: SC.descriptive });
+    lbl(g, 'statistics', 1150, 500, { size: 26, fill: SC.dim });
+    lbl(g, 'medicine', 1395, 500, { size: 26, fill: SC.dim });
+    cap(g, 'what is medical statistics?');
+  });
+  at('dv', g => {
+    frame(g);
+    clipboard(g, { x: 1270, y: 400, s: 1.1, title: 'Bed 23', rows: [['Age', `${AGES[22]} years`], ['Blood group', GROUPS[22]], ['Blood pressure', `${BPS[22]} mmHg`]] });
+    cap(g, 'data or variable?');
+  });
+  at('varies', g => {
+    frame(g);
+    const tb = dataTable(g, { x: 1270, y: 400, cols: [{ title: 'Bed', w: 80 }, { title: 'Age', w: 100 }, { title: 'BP', w: 110 }, { title: 'On this ward?', w: 180 }], rows: [0, 1, 2, 3, 4, 5].map(i => [i + 1, AGES[i], BPS[i], 'yes']), rowH: 44, size: 20 });
+    void tb;
+    cap(g, 'which one does not vary?');
+  });
+  at('pop', g => {
+    frame(g);
+    const cols = 20, rows = 18, all = cols * rows, k = 150;
+    statIcon(g, 'map', { x: 1270, y: 160, size: 70, color: SC.cardEdge });
+    tokenGrid(g, { x: 1270, y: 440, cols, rows, sp: 22, h: 19, gold: pickOf(all, k, 3) });
+    lbl(g, `gold: the ${k} seen at one clinic`, 1270, 700, { size: 22, fill: SC.sample, weight: 700 });
+    cap(g, 'all adults with diabetes in a city', SC.dim);
+  });
+  at('ps', g => {
+    frame(g);
+    rect(g, 1035, 180, 470, 420, { fill: 'none', stroke: SC.cream, sw: 3, rx: 30, dash: '12 9' });
+    lbl(g, `the ward: ${NPAT} patients`, 1270, 160, { size: 24, weight: 800 });
+    const goldIdx = PICK.map(i => i);
+    tokenGrid(g, { x: 1270, y: 395, cols: 8, rows: 5, sp: 54, h: 46, gold: goldIdx });
+    lbl(g, `gold: the ${PICK.length} we measured`, 1270, 650, { size: 24, weight: 700, fill: SC.sample });
+    cap(g, 'population or sample?');
+  });
+  at('why', g => {
+    frame(g);
+    personToken(g, { x: 1080, y: 330, h: 90, color: SC.sample, prop: 'clipboard' });
+    put(arrowLine(g, 1140, 330, 1300, 330, { w: 5, head: 18 }), { o: 1 });
+    path(g, 'M1330 270V390', { stroke: SC.bad, 'stroke-width': 8 });
+    put(redX(g, 1330, 250, 18), { o: 1 });
+    tokenGrid(g, { x: 1450, y: 330, cols: 3, rows: 5, sp: 34, h: 30 });
+    statIcon(g, 'coin', { x: 1170, y: 560, size: 90, color: SC.series[0] });
+    statIcon(g, 'clock', { x: 1370, y: 560, size: 90, color: SC.series[1] });
+    cap(g, 'why not study everyone?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('verb');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-verb', prompt: ['Which of these is NOT one of the five verbs in the lecture’s definition of statistics?'],
+    build: withPic('verb', choice([['collecting'], ['summarizing'], ['curing'], ['presenting']], 2,
+      'Right. The five are collecting, summarizing, presenting, analyzing and evaluating conclusions. Statistics judges the data; it does not treat the patient.',
+      ['Collecting is the first of the five verbs.', 'Summarizing is the second of the five verbs.', null, 'Presenting is the third of the five verbs.'])) },
+  { id: 'p-med', prompt: ['Medical statistics is…'],
+    build: withPic('med', choice([['the application of statistics principles in the field of medicine'], ['a separate science with its own methods'], ['the study of diseases only'], ['collecting patient data without analysing it']], 0,
+      'Right. The lecture’s definition: the same principles of statistics, applied in medicine.',
+      [null, 'It uses the same principles and tools as all statistics; only the data come from medicine.',
+        'It covers far more than diseases: treatments, tests, health services.',
+        'Collecting is only one of the five verbs; medical statistics does all five.'])) },
+  { id: 'p-dv', prompt: ['Data or variable?'],
+    build: withPic('dv', grid([
+      { parts: ['age'], ans: ['v'], why: 'A characteristic.' },
+      { parts: ['a recorded reading of 148 mmHg'], ans: ['d'], why: 'A recorded value.' },
+      { parts: ['blood group'], ans: ['v'], why: 'Differs between patients.' },
+    ], [['d', 'data', null, 'D'], ['v', 'variable', null, 'V']], { multi: false, text: true })) },
+  { id: 'p-varies', prompt: ['In a ward of 40 patients, which of these is NOT a variable?'],
+    build: withPic('varies', choice([['age'], ['blood group'], ['blood pressure'], ['being a patient on this ward']], 3,
+      'Right. Every one of the 40 is a patient on this ward, so it never varies: not a variable here.',
+      ['Ages differ from patient to patient: a variable.', 'Blood groups differ across the patients: a variable.', 'Blood pressure differs from patient to patient: a variable.', null])) },
+  { id: 'p-pop', prompt: ['A researcher wants conclusions about all adults with diabetes in a city. A clinic sees 150 of them. What is the population?'],
+    build: withPic('pop', choice([['the 150 clinic patients'], ['all adults with diabetes in the city'], ['their blood-sugar readings'], ['blood sugar']], 1,
+      'Right. The population is the whole group the conclusions are about: all adults with diabetes in the city.',
+      ['The 150 are a subset of that group: a sample.', null, 'The readings are the data, not the group of people.', 'Blood sugar is a variable, a characteristic measured on each person.'])) },
+  { id: 'p-ps', prompt: ['Population or sample?'],
+    build: withPic('ps', grid([
+      { parts: ['all 40 patients, when we ask about the ward'], ans: ['p'], why: 'The whole group.' },
+      { parts: ['the 8 patients we measured'], ans: ['s'], why: 'A subset.' },
+      { parts: ['every patient with high blood pressure in the country'], ans: ['p'], why: 'The group we ask about.' },
+    ], [['p', 'population', null, 'P'], ['s', 'sample', null, 'S']], { multi: false, text: true })) },
+  { id: 'p-why', prompt: ['Why do researchers usually study a sample?'],
+    build: withPic('why', choice([['reaching the whole population costs too much time and money, and is often impossible'], ['a sample is always more accurate than the population'], ['a population has no variables'], ['a sample is the group the conclusions are about']], 0,
+      'Right. Reaching everyone costs too much time and money, and is often impossible; a well-chosen sample helps us understand the whole.',
+      [null, 'A sample only estimates the population; it cannot beat measuring everyone.',
+        'Every group has variables: age, blood group, blood pressure.',
+        'The conclusions are about the population; the sample is how we get there.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

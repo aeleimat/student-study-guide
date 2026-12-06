@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 10, Lesson 2: Scatter Plots: Direction and Strength — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 10 (Correlation 1), lesson 2: a ward clipboard of ten patients' heights and weights becomes a
+// scatter plot, one dot per patient; direction (positive: height and weight; negative: exercise and resting heart rate);
+// check 1; strength as closeness to the best-fit line, the r gauge (sign = direction, size = strength); slides 10 and 11
+// as a 2 × 3 grid of clouds that morph from one slide's r values to the other's; −0.9 beats +0.5; check 2; the oval
+// trick; no pattern (shoe size and blood pressure); what a scatter plot needs; the thread (cloud and r gauge); practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-10/lesson-02.md.
+const CHAPTER = { number: 1002, label: '10, lesson 2', title: 'Scatter Plots: Direction and Strength', minutes: 7, language: 'en', lead: false, next: '../../chapter-11/lesson-01/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+function pose(e, x, y, o) {
+  const s = st(e), X1 = r1(x), Y1 = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (s.x !== X1 || s.y !== Y1 || s.o !== O) put(e, { x: X1, y: Y1, o: O });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+function popAt(c, x, y, t, t0, t1 = 1e9) { const k = ramp(t, t0, t0 + .3); pose(c, x, y - 14 * (1 - out(k)), k * (1 - ramp(t, t1 - .4, t1))); return c; }
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+function richT(p, parts, x, y, { size = 28, weight = 700, anchor = 'middle', o = 1 } = {}) {
+  const e = T(p, '', { x, y, size, anchor, weight, o });
+  for (const [s, c] of parts) { const ts = mk('tspan', { fill: c }, e); ts.textContent = s; }
+  return e;
+}
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+const chipAt = (p, text, x, y, color = SC.cream, size = 22) => labelChip(p, text, { x, y, color, size, o: 0 });
+const checkMark = (p, x, y, color = SC.good, sz = 14, o = 0) => { const g = G(p, { x, y, o }); path(g, `M${-sz} 0L${-sz * .3} ${sz * .7}L${sz} ${-sz * .8}`, { stroke: color, 'stroke-width': 6, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); return g; };
+// a value that moves through keyframes [[t, v] …], each move eased over dur from the value before it
+function keyed(t, K, dur = 1) { let v = K[0][1]; for (let i = 1; i < K.length; i++) v = lerp(v, K[i][1], io(ramp(t, K[i][0], K[i][0] + dur))); return v; }
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const HT = [152, 158, 160, 163, 165, 168, 171, 174, 178, 183], WT = [52, 50, 60, 57, 70, 60, 72, 66, 76, 68];   // ten patients: cm, kg
+const EX = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], HR = [82, 86, 78, 80, 70, 76, 66, 74, 64, 68];                       // exercise h/week, beats/min
+const SHOE = [36, 38, 39, 40, 41, 42, 43, 44, 45, 37], BP = [128, 118, 135, 122, 130, 117, 126, 133, 120, 124];  // EU size, mmHg
+const R_HW = sPearson(HT, WT), R_EX = sPearson(EX, HR), R_SB = sPearson(SHOE, BP);                             // 0.79, −0.85, −0.04
+const fr = v => sFmt(v, 2, { plus: true });
+const HW = { xs: HT, ys: WT, xmin: 150, xmax: 185, ymin: 45, ymax: 80, xlab: 'height (cm)', ylab: 'weight (kg)' };
+const EXHR = { xs: EX, ys: HR, xmin: -.5, xmax: 10, ymin: 60, ymax: 90, xlab: 'exercise (hours a week)', ylab: 'heart rate (beats/min)' };
+const SB = { xs: SHOE, ys: BP, xmin: 35, xmax: 46, ymin: 110, ymax: 140, xlab: 'shoe size (EU)', ylab: 'systolic BP (mmHg)' };
+// slide 10's six r values, then slide 11's; one grid of clouds morphs from the first set to the second
+const SLIDE10 = [.7, .3, 0, -.7, -.3, 0], SLIDE11 = [.5, .9, 1, -.5, -.9, -1];
+
+/* ---------- page-local pieces ---------- */
+// the 2.2-SD ellipse of a set of screen points (from their own covariance): the cloud's oval
+function covOval(p, pts, { k = 2.2, color = SC.continuous, o = 0 } = {}) {
+  const n = pts.length, mx = sMean(pts.map(q => q[0])), my = sMean(pts.map(q => q[1]));
+  let sxx = 0, syy = 0, sxy = 0; pts.forEach(([a, b]) => { sxx += (a - mx) ** 2; syy += (b - my) ** 2; sxy += (a - mx) * (b - my); });
+  sxx /= n; syy /= n; sxy /= n;
+  const tr = (sxx + syy) / 2, dt = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), l1 = tr + dt, l2 = Math.max(tr - dt, 40), th = .5 * Math.atan2(2 * sxy, sxx - syy);
+  const a = k * Math.sqrt(l1), b = k * Math.sqrt(l2), P = [];
+  for (let i = 0; i < 48; i++) { const u = i / 48 * 2 * Math.PI, ex = a * Math.cos(u), ey = b * Math.sin(u); P.push(`${(mx + ex * Math.cos(th) - ey * Math.sin(th)).toFixed(1)} ${(my + ex * Math.sin(th) + ey * Math.cos(th)).toFixed(1)}`); }
+  const e = path(p, 'M' + P.join('L') + 'Z', { fill: color, 'fill-opacity': .1, stroke: color, 'stroke-width': 3.5 }); put(e, { o }); return e;
+}
+// a bar for |r| (the strength, sign ignored) from a left edge, w wide at |r| = 1; .grow(k)
+function absBar(p, { x, y, v, w = 400, color }) {
+  const g = G(p, { x, y, o: 0 }), L = Math.abs(v) * w;
+  mk('rect', { x: 0, y: -16, width: w, height: 32, rx: 8, fill: 'none', stroke: SC.cardEdge, 'stroke-width': 2.5 }, g);
+  const bar = mk('rect', { x: 0, y: -16, width: 0, height: 32, rx: 8, fill: color }, g);
+  T(g, '|r| = ' + sFmt(Math.abs(v), 2), { x: w / 2, y: 58, size: 26, fill: color, anchor: 'middle', weight: 800 });
+  let last = -1;
+  return Object.assign(g, { grow(k) { const W1 = r1(L * clamp01(k)); if (W1 !== last) { bar.setAttribute('width', W1); last = W1; } return g; } });
+}
+
+// "r = 0.70" above a cloud's frame (outside it, so it never sits on the dots), coloured by sign; .val(v)
+const rCol = v => (v > .05 ? SC.positive : v < -.05 ? SC.negative : SC.none);
+function rLabel(p, x, y, { size = 26, anchor = 'middle', v = 0 } = {}) {
+  const e = readout(p, { x, y, label: 'r = ', dp: 2, size, anchor });
+  let lc = null;
+  e.val = u => { e.set(u); const c = rCol(u); if (c !== lc) { e.tx.setAttribute('fill', c); lc = c; } return e; };
+  return e.val(v);
+}
+// a scatterR cloud with its r written above its frame
+function cloudR(p, o) { const c = scatterR(p, o); const lb = rLabel(p, o.x - o.w / 2 + 4, o.y - o.h / 2 - 14, { anchor: 'start', size: o.lsize || 26, v: c.value() }); c.lab = lb; const r0 = c.r; c.r = v => { r0(v); lb.val(c.value()); return c; }; return c; }
+const BANDS = [.35, .7];   // the slides call 0.3 weak: the gauge's weak band runs to 0.35
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A ward clipboard', (m, D) => {
+  const p = panel(0), tW = m('ward'), tT = m('table'), tB = m('board');
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tW - .6, .5);
+  T(ttl, 'BIOSTATISTICS · CHAPTER 10 · LESSON 2', { x: 800, y: 330, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Scatter Plots', { x: 800, y: 420, size: 66, anchor: 'middle', weight: 800 });
+  T(ttl, 'direction and strength', { x: 800, y: 480, size: 34, fill: SC.dim, anchor: 'middle', weight: 600 });
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  put(cam.el, { o: 0 }); show(cam.el, tW - .2, .6); hide(cam.el, tB + .1, .6);
+  const wd = ward(W, { x: 800, y: 450, beds: 3, windows: 3 });
+  const rows = HT.map((h, i) => [h + ' cm', WT[i] + ' kg']);
+  const cbW = clipboard(W, { x: 1290, y: 560, s: .5, rows, title: 'Height · Weight' });
+  personToken(W, { x: 1120, y: 600, h: 150, prop: 'clipboard' });
+  cam.to({ x: 1290, y: 560, z: 1.65 }, tT, 1.6);
+  const cbP = clipboard(p, { x: 300, y: 450, s: 1, rows, title: 'Height · Weight', o: 0 });
+  const sp = scatterPlot(p, { x: 1040, y: 420, w: 680, h: 440, color: SC.data, ...HW, o: 0 }).show(0);
+  show(cbP, tB + .2, .6); show(sp, tB + .8, .6);
+  say(p, 'ten patients · twenty numbers', 300, 800, tB + .6, { size: 28, fill: SC.dim });
+  clockRun(t => {
+    wd.fill(ramp(t, tW, tW + 2));
+    cbW.fill(ramp(t, tT + .8, tT + 3.6));
+  }, D);
+}],
+
+/* ---------- plot ---------- */
+['plot', 'One patient, one point', (m, D) => {
+  const p = panel(0), tA = m('axes'), tD = m('dots'), tC = m('cloud');
+  const rows = HT.map((h, i) => [h + ' cm', WT[i] + ' kg']);
+  const cb = clipboard(p, { x: 300, y: 450, s: 1, rows, title: 'Height · Weight' });
+  const sp = scatterPlot(p, { x: 1040, y: 420, w: 680, h: 440, color: SC.data, ...HW });
+  const P = HT.map((_, i) => sp.pt(i)), R = HT.map((_, i) => cb.row(i));
+  const TI = HT.map((_, i) => tD + .3 + i * .95);
+  const fly = HT.map(() => put(mk('circle', { r: 10, fill: SC.sample, stroke: SC.board, 'stroke-width': 2 }, p), { o: 0 }));
+  const ov = covOval(p, P, { k: 1.8 });
+  const xa = chipAt(p, 'x axis: height', 1040, 760, SC.independent, 24), ya = chipAt(p, 'y axis: weight', 1040, 120, SC.dependent, 24);
+  const pr = say(p, 'two quantitative variables, paired', 1040, 830, .6, { size: 28, fill: SC.cream, weight: 800 });
+  hide(pr, tA - .3, .4);
+  const c1 = chipAt(p, 'direction', 900, 830, SC.positive, 26), c2 = chipAt(p, 'strength', 1180, 830, SC.continuous, 26);
+  const one = say(p, 'each patient = one point', 300, 800, tD + .2, { size: 28, fill: SC.sample, weight: 800 });
+  hide(one, tC, .4);
+  clockRun(t => {
+    const landed = TI.reduce((s, ti) => s + ramp(t, ti + .55, ti + .65), 0);
+    sp.show(landed / HT.length);
+    HT.forEach((_, i) => {
+      cb.hiRow(i, i === 0 ? Math.max(hold(t, .3, tD), hold(t, TI[0] - .1, TI[0] + .8)) : hold(t, TI[i] - .1, TI[i] + .8));
+      const k = io(ramp(t, TI[i], TI[i] + .6)), on = ramp(t, TI[i], TI[i] + .05) * (1 - ramp(t, TI[i] + .55, TI[i] + .65));
+      pose(fly[i], lerp(R[i][0] + 16, P[i][0], k), lerp(R[i][1], P[i][1], k) - 60 * Math.sin(Math.PI * k), on);
+    });
+    popAt(xa, 1040, 760, t, tA + .2, tD + .2); popAt(ya, 1040, 120, t, tA + 1.6, tD + .2);
+    fade(ov, ramp(t, tC + .3, tC + 1));
+    popAt(c1, 900, 830, t, 24.9); popAt(c2, 1180, 830, t, 26.6);
+  }, D);
+}],
+
+/* ---------- dir ---------- */
+['dir', 'Direction', (m, D) => {
+  const p = panel(0), tP = m('pos'), tN = m('neg');
+  say(p, 'Direction: positive or negative', 800, 90, .3, { size: 36, weight: 800 });
+  const L = G(p, { o: 0 }), Rg = G(p, { o: 0 });
+  const sL = scatterPlot(L, { x: 450, y: 390, w: 500, h: 330, r: 9, ...HW, rAt: [-226, -150] }).fit(0);
+  const sR = scatterPlot(Rg, { x: 1170, y: 390, w: 500, h: 330, r: 9, ...EXHR, rAt: [40, -150] }).fit(0);
+  const aL = richT(p, [['height ↑    ', SC.positive], ['weight ↑', SC.positive]], 450, 700, { size: 32, weight: 800, o: 0 });
+  const aR = richT(p, [['exercise ↑    ', SC.negative], ['heart rate ↓', SC.negative]], 1170, 700, { size: 32, weight: 800, o: 0 });
+  const cL = labelChip(p, 'positive: both go up', { x: 450, y: 780, color: SC.positive, size: 26, solid: true, o: 0 });
+  const cR = labelChip(p, 'negative: one up, one down', { x: 1170, y: 780, color: SC.negative, size: 26, solid: true, o: 0 });
+  clockRun(t => {
+    fade(L, ramp(t, .6, 1.1) * (1 - .6 * hold(t, tN, D + 1)) * (1 - .5 * hold(t, .6, tP)));
+    fade(Rg, ramp(t, 1.0, 1.5) * (1 - .6 * hold(t, tP, tN)) * (1 - .5 * hold(t, .6, tP)));
+    sL.fit(ramp(t, 13.1, 15)).r(ramp(t, 15.5, 16));
+    sR.fit(ramp(t, 27.6, 29.6)).r(ramp(t, 30.2, 30.7));
+    fade(aL, ramp(t, tP + 1, tP + 1.4)); fade(aR, ramp(t, tN + 1, tN + 1.4));
+    popAt(cL, 450, 780, t, tP + 3); popAt(cR, 1170, 780, t, tN + 3);
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'exercise and heart rate', { x: 320, y: 200, size: 26, fill: SC.cream, anchor: 'middle', weight: 800 });
+  scatterPlot(p, { x: 345, y: 430, w: 420, h: 300, r: 8, color: SC.data, ...EXHR, xlab: 'exercise (h/week)', ylab: 'heart rate' });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-dir', prompt: ['As the hours of exercise go up, the resting heart rate goes down. What kind of correlation is this?'],
+  build: choice([['positive'], ['negative'], ['no correlation'], ['perfect']], 1,
+    'Right. One variable rises while the other falls: a negative correlation.',
+    ['Positive needs both to rise together. Here one falls.', null,
+      'There is a clear trend: the heart rate falls as exercise rises.',
+      'Perfect means every point on one line. These points scatter round it.']),
+}], done) }],
+
+/* ---------- line ---------- */
+['line', 'Strength: how close to the line', (m, D) => {
+  const p = panel(0), tN = m('near'), tG = m('gauge');
+  const sp = scatterPlot(p, { x: 540, y: 360, w: 600, h: 370, r: 10, ...HW, rAt: [-276, -160] }).fit(0);
+  const sr = G(p, { o: 0 }), srC = cloudR(sr, { x: 540, y: 380, w: 700, h: 420, r: .3, seed: 3 }).fit(1);
+  const gg = rGauge(p, { bands: BANDS, x: 540, y: 745, w: 780, o: 0 });
+  const tS = chipAt(p, 'points hug the line: strong', 1250, 240, SC.positive, 26);
+  const tW = chipAt(p, 'points spread far: weak', 1250, 320, SC.none, 26);
+  const n1 = noteCard(p, { x: 1250, y: 520, w: 520, title: 'sign = direction', lines: ['+ uphill · − downhill'], color: SC.positive, size: 28, o: 0 });
+  const n2 = noteCard(p, { x: 1250, y: 680, w: 520, title: 'size = strength', lines: ['near 1: tight · near 0: loose'], color: SC.continuous, size: 28, o: 0 });
+  clockRun(t => {
+    sp.fit(ramp(t, 1.2, 3)).residuals(ramp(t, tN + .5, tN + 1.6)).r(ramp(t, tN + 1.6, tN + 2));
+    fade(sp, 1 - ramp(t, 6.5, 6.9));
+    fade(sr, ramp(t, 6.95, 7.35)); srC.residuals(ramp(t, 7.4, 8.2));
+    popAt(tS, 1250, 240, t, tN + .6); popAt(tW, 1250, 320, t, 7.4);
+    fade(gg, ramp(t, tG, tG + .5));
+    gg.set(keyed(t, [[0, -1], [10.4, 1], [15.0, .3]], 2)).words(ramp(t, 16.2, 16.8));
+    fade(n1, ramp(t, 15.1, 15.5)); fade(n2, ramp(t, 17.2, 17.6));
+  }, D);
+}],
+
+/* ---------- strong ---------- */
+['strong', 'The slides’ plots', (m, D) => {
+  const p = panel(0), t3 = m('s3'), tN = m('neg7'), tX = m('six'), tP = m('perfect');
+  const h1 = say(p, 'Slide 10: six clouds', 800, 48, .2, { size: 30, fill: SC.dim, weight: 800 }); hide(h1, tX, .4);
+  const h2 = say(p, 'Slide 11: six more', 800, 48, tX + .5, { size: 30, fill: SC.dim, weight: 800 });
+  void h2;
+  const CX = [330, 800, 1270], CY = [215, 500];
+  const cells = SLIDE10.map((v, i) => { const g = G(p); const c = cloudR(g, { x: CX[i % 3], y: CY[Math.floor(i / 3)], w: 400, h: 230, n: 20, seed: 3, dot: 7, r: v }).fit(1); c.g = g; return c; });
+  const gg = rGauge(p, { bands: BANDS, x: 800, y: 790, w: 1000 });
+  // which cell is lit, and when (the voice walks through them)
+  const LIT = [[.1, 0], [t3, 1], [15.6, 3], [18.6, 4], [tX, -1], [25.0, 0], [29.2, 1], [tP, 2], [38.6, 5]];
+  const litAt = t => { let c = -2; for (const [a, i] of LIT) if (t >= a) c = i; return c; };
+  const tags = [
+    say(p, 'weak', CX[1] + 196, 86, t3 + .4, { size: 24, fill: SC.none, weight: 800, anchor: 'end' }),
+    say(p, 'perfect positive', CX[2] + 196, 86, tP + 2.5, { size: 24, fill: SC.positive, weight: 800, anchor: 'end' }),
+    say(p, 'perfect negative', CX[2] + 196, 371, 40.5, { size: 24, fill: SC.negative, weight: 800, anchor: 'end' }),
+    say(p, 'just as tight or loose, but downhill', (CX[0] + CX[1]) / 2, 672, 16.2, { size: 28, fill: SC.negative, weight: 800 }),
+  ];
+  hide(tags[0], tX - .3, .4); hide(tags[3], tX - .3, .4);
+  clockRun(t => {
+    const mk1 = io(ramp(t, tX + .4, tX + 2.2)), c = litAt(t);
+    cells.forEach((cl, i) => { cl.r(lerp(SLIDE10[i], SLIDE11[i], mk1)); fade(cl.g, c < 0 || c === i ? 1 : .35); });
+    gg.set(keyed(t, [[0, 0], ...LIT.map(([a, i]) => [a, i >= 0 ? (a >= tX ? SLIDE11[i] : SLIDE10[i]) : 0])], .8));
+  }, D);
+}],
+
+/* ---------- sign ---------- */
+['sign', 'Two separate questions', (m, D) => {
+  const p = panel(0), tN = m('nine');
+  const qa = labelChip(p, 'sign → uphill or downhill?', { x: 470, y: 110, color: SC.cream, size: 28, o: 0 });
+  const qb = labelChip(p, 'size → how tight?', { x: 1130, y: 110, color: SC.sample, size: 28, o: 0 });
+  const Ag = G(p, { o: 0 }), A = cloudR(Ag, { x: 470, y: 410, w: 520, h: 320, r: -.9, seed: 3, lsize: 28 }).fit(1);
+  const Bg = G(p, { o: 0 }), B = cloudR(Bg, { x: 1130, y: 410, w: 520, h: 320, r: .5, seed: 3, lsize: 28 }).fit(1);
+  const bA = absBar(p, { x: 270, y: 640, v: A.value(), color: SC.sample });
+  const bB = absBar(p, { x: 930, y: 640, v: B.value(), color: SC.sample });
+  const tk = G(p, { o: 0 }); checkMark(tk, 330, 770, SC.sample, 16, 1); T(tk, 'stronger', { x: 360, y: 782, size: 30, fill: SC.sample, anchor: 'start', weight: 800 });
+  clockRun(t => {
+    fade(Ag, ramp(t, .2, .6)); fade(Bg, ramp(t, .4, .8));
+    popAt(qa, 470, 110, t, 1.99); popAt(qb, 1130, 110, t, 5.0);
+    fade(bA, ramp(t, 5.4, 5.8)); fade(bB, ramp(t, 5.4, 5.8));
+    bA.grow(ramp(t, tN + .2, tN + 1.6)); bB.grow(ramp(t, tN + .2, tN + 1.6));
+    fade(tk, ramp(t, tN + 2, tN + 2.4));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'four values of r', { x: 320, y: 190, size: 26, fill: SC.cream, anchor: 'middle', weight: 800 });
+  [.5, -.9, .3, -.7].forEach((v, i) => cloudR(p, { x: 180 + 285 * (i % 2), y: 350 + 270 * Math.floor(i / 2), w: 260, h: 200, n: 20, r: v, seed: 3, dot: 6 }));
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-strong', prompt: ['Which value of r shows the strongest relationship?'],
+  build: choice([['+0.5'], ['−0.9'], ['+0.3'], ['−0.7']], 1,
+    'Right. Ignore the sign: 0.9 is the largest size, so the points hug the line most closely.',
+    ['The plus sign is only the direction. 0.5 is smaller than 0.9.', null,
+      '0.3 is the weakest of the four.',
+      '0.7 is strong, but 0.9 is closer to 1.']),
+}], done) }],
+
+/* ---------- oval ---------- */
+['oval', 'Reading a cloud by eye', (m, D) => {
+  const p = panel(0), tT = m('thin'), tF = m('fat'), t0 = m('none2'), tL = m('tilt');
+  const sr = cloudR(p, { x: 560, y: 470, w: 760, h: 580, r: .9, seed: 3, lsize: 30 });
+  const L = [['slim oval → strong', SC.cream, tT + .5], ['fat oval → weak', SC.cream, tF + .4], ['round → no linear relationship', SC.none, t0 + .4],
+    ['tilt = direction', SC.positive, 23.5], ['thinness = strength', SC.continuous, 24.6]];
+  L.forEach(([s, c, a], i) => say(p, s, 1010, 240 + 85 * i + (i > 2 ? 50 : 0), a, { size: 30, fill: c, weight: 800, anchor: 'start' }));
+  const up = say(p, 'up to the right: positive', 1010, 760, 19.8, { size: 26, fill: SC.positive, weight: 700, anchor: 'start' });
+  hide(up, 21.5, .3);
+  const dn = say(p, 'down to the right: negative', 1010, 760, 21.9, { size: 26, fill: SC.negative, weight: 700, anchor: 'start' });
+  void dn;
+  clockRun(t => {
+    sr.oval(ramp(t, 3.2, 4)).r(keyed(t, [[0, .9], [tF, .3], [t0, 0], [18.9, .7], [21.4, -.7]], 1.2));
+  }, D);
+}],
+
+/* ---------- none ---------- */
+['none', 'No pattern', (m, D) => {
+  const p = panel(0), tF = m('flat'), tR = m('round');
+  const sp = scatterPlot(p, { x: 540, y: 360, w: 600, h: 370, r: 10, color: SC.none, ...SB }).show(0);
+  const gg = rGauge(p, { bands: BANDS, x: 540, y: 800, w: 780, o: 0 });
+  const cap = say(p, 'r ≈ 0: no linear relationship', 1250, 150, 13.9, { size: 30, fill: SC.cream, weight: 800 });
+  void cap;
+  const z = [0, 1].map(i => { const g = G(p, { o: 0 }); cloudR(g, { x: 1250, y: 340 + 255 * i, w: 380, h: 200, n: 20, r: 0, seed: 6 + i, dot: 7, lsize: 24 }).fit(1); return g; });
+  const zl = say(p, 'slide 10: two clouds with r = 0', 1250, 760, tR + 1.4, { size: 24, fill: SC.dim, weight: 700 });
+  void zl;
+  clockRun(t => {
+    sp.show(ramp(t, 2, 5.5)).fit(ramp(t, tF + .2, tF + 1.8)).r(ramp(t, tF + 2, tF + 2.4));
+    fade(gg, ramp(t, tF + 1.6, tF + 2)); gg.set(R_SB * io(ramp(t, tF + 1.8, tF + 3)));
+    z.forEach((c, i) => fade(c, ramp(t, tR + .3 + .5 * i, tR + .8 + .5 * i)));
+  }, D);
+}],
+
+/* ---------- need ---------- */
+['need', 'What a scatter plot needs', (m, D) => {
+  const p = panel(0), tA = m('axes2');
+  const I = 4;
+  personToken(p, { x: 250, y: 400, h: 190 });
+  const ch = [chipAt(p, 'height: ' + HT[I] + ' cm', 520, 340, SC.independent, 26), chipAt(p, 'weight: ' + WT[I] + ' kg', 520, 440, SC.dependent, 26)];
+  const sp = scatterPlot(p, { x: 1150, y: 360, w: 520, h: 330, r: 11, color: SC.sample, ...HW, xs: [HT[I]], ys: [WT[I]] }).show(0);
+  const D0 = sp.pt(0);
+  const fly = put(mk('circle', { r: 11, fill: SC.sample, stroke: SC.board, 'stroke-width': 2 }, p), { o: 0 });
+  const q1 = say(p, 'both quantitative: measured or counted', 400, 600, 3.0, { size: 26, fill: SC.cream, weight: 800 });
+  const q2 = say(p, 'both from the same patient: a pair', 400, 650, 7.1, { size: 26, fill: SC.sample, weight: 800 });
+  void q1; void q2;
+  const xa = chipAt(p, 'x axis: what we think explains', 1150, 730, SC.independent, 24);
+  const ya = chipAt(p, 'y axis: what it may affect', 1150, 800, SC.dependent, 24);
+  clockRun(t => {
+    const mg = io(ramp(t, 8.6, 9.6)), ar = io(ramp(t, 9.6, 10.6));
+    ch.forEach((c, i) => popAt(c, lerp(520, 640, mg), lerp(340 + 100 * i, 390, mg), t, 2.9 + .6 * i, 9.8));
+    pose(fly, lerp(640, D0[0], ar), lerp(390, D0[1], ar) - 80 * Math.sin(Math.PI * ar), ramp(t, 9.5, 9.7) * (1 - ramp(t, 10.5, 10.6)));
+    sp.show(ramp(t, 10.5, 10.6));
+    popAt(xa, 1150, 730, t, tA + .5); popAt(ya, 1150, 800, t, tA + 3.5);
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'The scatter plot and the r gauge', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const sr = cloudR(p, { x: 540, y: 400, w: 640, h: 430, r: .5, seed: 3, lsize: 30 }).fit(1);
+  const gg = rGauge(p, { bands: BANDS, x: 540, y: 800, w: 800 });
+  const C = [
+    [t2 - 5.6, 'one point per pair', ['an x value and a y value'], SC.cream],
+    [t2 + .2, 'direction: the sign', ['+ both rise · − one falls'], SC.positive],
+    [t3 + .2, 'strength: the size', ['how tightly points hug the line'], SC.continuous],
+    [t4 + .2, '0: no pattern · ±1: a line', ['nearer ±1, the stronger'], SC.sample],
+  ].map(([a, title, lines, color], i) => { const c = noteCard(p, { x: 1290, y: 200 + 165 * i, w: 500, title, lines, color, size: 28, o: 0 }); return { c, a }; });
+  const K = [[0, .5], [t2, .9], [9.6, -.9], [t3, .9], [14.2, .3], [15.7, .9], [t4, 0], [20.9, 1]];
+  clockRun(t => {
+    const v = keyed(t, K, 1);
+    sr.show(ramp(t, .4, 5)).r(v).residuals(hold(t, t3 + .3, t4));
+    gg.set(v);
+    C.forEach(({ c, a }, i) => { fade(c, ramp(t, a, a + .4)); c.glow(hold(t, a, i < 3 ? C[i + 1].a : D + 1)); });
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Lesson practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  at('cont', g => {
+    frame(g);
+    scatterPlot(g, { x: 1300, y: 380, w: 400, h: 300, r: 8, ...HW }).fit(1);
+    cap(g, 'two measured variables');
+  });
+  at('gauge', g => {
+    frame(g);
+    rGauge(g, { bands: BANDS, x: 1270, y: 420, w: 460 }).words(1);
+    cap(g, 'where can r go?');
+  });
+  at('arrows', g => {
+    frame(g);
+    richT(g, [['↑  ↑', SC.positive]], 1270, 290, { size: 64, weight: 800 });
+    T(g, 'positive', { x: 1270, y: 345, size: 30, fill: SC.positive, anchor: 'middle', weight: 800 });
+    richT(g, [['↑  ↓', SC.negative]], 1270, 530, { size: 64, weight: 800 });
+    T(g, 'negative', { x: 1270, y: 585, size: 30, fill: SC.negative, anchor: 'middle', weight: 800 });
+    cap(g, 'do both rise?');
+  });
+  at('abc', g => {
+    frame(g);
+    [.7, -.5, 0].forEach((v, i) => { scatterR(g, { x: 1300, y: 210 + 200 * i, w: 300, h: 170, n: 20, r: v, seed: 3, dot: 6 }).fit(1); T(g, 'ABC'[i], { x: 1100, y: 222 + 200 * i, size: 40, fill: SC.cream, anchor: 'middle', weight: 800 }); });
+    cap(g, 'uphill, downhill, or no pattern?');
+  });
+  at('four', g => {
+    frame(g);
+    [.3, -.5, .9, -.7].forEach((v, i) => cloudR(g, { x: 1130 + 280 * (i % 2), y: 290 + 260 * Math.floor(i / 2), w: 250, h: 190, n: 20, r: v, seed: 3, dot: 6 }));
+    cap(g, 'which hugs its line most?');
+  });
+  at('minus1', g => {
+    frame(g);
+    rGauge(g, { bands: BANDS, x: 1280, y: 420, w: 400, value: -1 });
+    cap(g, 'the far left end of the scale');
+  });
+  at('shoe', g => {
+    frame(g);
+    scatterPlot(g, { x: 1300, y: 380, w: 400, h: 300, r: 8, color: SC.none, ...SB, xlab: 'shoe size', ylab: 'systolic BP' }).fit(1).r(1);
+    cap(g, 'ten patients');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('cont');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-pear', prompt: ['The Pearson correlation:'],
+    build: withPic('cont', choice([['is used to quantify the relation between two nominal variables'], ['needs measurements on only one of the two variables'], ['is used to quantify the relationship between two continuous variables'], ['describes a relation that is not necessarily linear']], 2,
+      'Right. Pearson’s r measures the linear relationship between two continuous (quantitative) variables.',
+      ['Two nominal variables are categories: that is association and the chi-square test.', 'Each point is a pair: it needs both variables, measured on the same person.', null,
+        'Pearson’s r is for a linear (straight-line) relationship.'])) },
+  { id: 'p-r', prompt: ['The Pearson correlation coefficient r:'],
+    build: withPic('gauge', choice([['gives a number for the direction and strength of a linear relation between two variables'], ['ranges from 0 to 1 in all cases'], ['equals +1 for a perfect negative relationship'], ['equals −1 for a perfect positive relationship']], 0,
+      'Right. Its sign gives the direction and its size the strength of a linear relationship.',
+      [null, 'r runs from −1 to +1: negative values are allowed.', '+1 is a perfect positive relationship.', '−1 is a perfect negative relationship.'])) },
+  { id: 'p-dir', prompt: ['Positive or negative? Each pair tends to move this way.'],
+    build: withPic('arrows', grid([
+      { parts: ['height and weight'], ans: ['p'], why: 'Both rise.' },
+      { parts: ['exercise and resting heart rate'], ans: ['n'], why: 'One falls.' },
+      { parts: ['a child’s age and height'], ans: ['p'], why: 'Both rise.' },
+      { parts: ['cigarettes a day and lung capacity'], ans: ['n'], why: 'One falls.' },
+    ], [['p', 'positive', null, 'P'], ['n', 'negative', null, 'N']], { multi: false, text: true })) },
+  { id: 'p-match', prompt: ['Name each plot.'],
+    build: withPic('abc', grid([
+      { parts: ['plot A'], ans: ['p'], why: 'Uphill.' },
+      { parts: ['plot B'], ans: ['n'], why: 'Downhill.' },
+      { parts: ['plot C'], ans: ['o'], why: 'No pattern.' },
+    ], [['p', 'positive', null, 'P'], ['n', 'negative', null, 'N'], ['o', 'none', null, 'O']], { multi: false, text: true })) },
+  { id: 'p-strong', prompt: ['Which plot shows the strongest relationship?'],
+    build: withPic('four', choice([['r = +0.3'], ['r = −0.5'], ['r = +0.9'], ['r = −0.7']], 2,
+      'Right. 0.9 is the largest size: its points lie closest to the line.',
+      ['0.3 is weak: the points scatter widely.', '0.5 is moderate, smaller than 0.9.', null, '0.7 is strong, but looser than 0.9.'])) },
+  { id: 'p-perfect', prompt: ['What do the points look like when r = −1.00?'],
+    build: withPic('minus1', choice([['scattered with no pattern'], ['all on a rising straight line'], ['all on a falling straight line'], ['in a loose downward band']], 2,
+      'Right. −1 is a perfect negative relationship: every point on one falling line.',
+      ['No pattern is r = 0.', 'A rising line is r = +1.', null, 'A loose downward band is about −0.5.'])) },
+  { id: 'p-none', prompt: ['Shoe size and blood pressure give r = −0.04 for ten patients. What does that say?'],
+    build: withPic('shoe', choice([['a strong negative relationship'], ['almost no linear relationship'], ['a perfect relationship'], ['a strong positive relationship']], 1,
+      'Right. r is close to zero: knowing shoe size tells you almost nothing about blood pressure.',
+      ['Strong needs a size near 1. 0.04 is close to zero.', null, 'Perfect is ±1: every point on a line.', 'The sign is minus, and the size is close to zero.'])) },
+], done, 'Lesson practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

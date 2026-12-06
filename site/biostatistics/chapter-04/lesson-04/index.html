@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 4, Lesson 4: Stratified, Cluster and Multistage Samples — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 4 (Sampling), lesson 4: a hospital of 500 patients with room to examine 50, and the sampling
+// tree's last three probability branches. The stratified random sample (a non-homogeneous population; step 1 strata,
+// step 2 a simple random sample in each; why: a plain draw can miss a group; systematic inside a stratum); the sums
+// (100 / 250 / 150, one tenth of each: 10 / 25 / 15 = 50; or 2 per stratum as on the slide); the cluster sample (ten
+// blocks of eight, clusters 2 and 9, all 16 studied; a list of clusters; the precision cost); strata versus clusters;
+// the multistage sample (30 schools, 6 chosen, 10 children each = 60; the slide's five-stage chain State B → district 2
+// → village 2 → household 5 → members 4 and 5); the lecture's table of techniques; the wrap; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-04/lesson-04.md.
+const CHAPTER = { number: 404, label: '4, lesson 4', title: 'Stratified, Cluster and Multistage Samples', minutes: 7, language: 'en', lead: false, next: '../../chapter-05/lesson-01/' };
+
+/* ---------- small helpers (pure functions of t) ---------- */
+const rmp = (t, a, b) => (t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a));
+const bmp = (t, a, b) => Math.sin(Math.PI * rmp(t, a, b));
+const hld = (t, a, b, f = .4) => rmp(t, a, a + f) * (1 - rmp(t, b - f, b));
+const lrp = (a, b, k) => a + (b - a) * k;
+const r3 = v => Math.round(v * 1000) / 1000;
+function setO(e, o) { const v = r3(o); if (st(e).o !== v) put(e, { o: v }); return e; }
+function pose(e, x, y, o, s) {
+  const S0 = st(e), v = { x: r3(x), y: r3(y) };
+  if (o != null) v.o = r3(o);
+  if (s != null) v.s = r3(s);
+  if (Object.keys(v).some(k => S0[k] !== v[k])) put(e, v);
+  return e;
+}
+const lbl = (p, str, x, y, o = {}) => T(p, str, { x, y, size: 26, weight: 700, anchor: 'middle', ...o });
+const rbox = (p, x, y, w, hh, { stroke = SC.cardEdge, fill = SC.card, sw = 3, rx = 22, fo = 1 } = {}) => mk('rect', { x, y, width: w, height: hh, rx, fill, 'fill-opacity': fo, stroke, 'stroke-width': sw }, p);
+const setD = (e, d) => { if (e._d !== d) { e.setAttribute('d', d); e._d = d; } return e; };
+// a polyline through pts drawn on to fraction k of its length (pure)
+function lineTo(pts, k) {
+  if (k <= .002 || pts.length < 2) return 'M0 0';
+  const seg = []; let L = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); L += d; }
+  let left = L * Math.min(1, k), d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const u = Math.min(1, left / seg[i - 1]), x = lrp(pts[i - 1][0], pts[i][0], u), y = lrp(pts[i - 1][1], pts[i][1], u);
+    d += `L${x.toFixed(1)} ${y.toFixed(1)}`; left -= seg[i - 1];
+    if (left <= 0) break;
+  }
+  return d;
+}
+// one text whose words change at given times [[t, str], …]: it fades fully out before each change and back in after
+function stepTxt(p, steps, { x = 0, y = 0, size = 26, fill = SC.cream, anchor = 'middle', weight = 700, end = 1e9 } = {}) {
+  const e = T(p, steps[0][1], { x, y, size, fill, anchor, weight, o: 0 });
+  return Object.assign(e, {
+    set(t) {
+      let i = -1;
+      for (let j = 0; j < steps.length; j++) if (t >= steps[j][0]) i = j;
+      const s1 = steps[Math.max(0, i)][1];
+      if (e.textContent !== s1) e.textContent = s1;
+      const nx = steps[i + 1] ? steps[i + 1][0] : end;
+      setO(e, i < 0 ? 0 : rmp(t, steps[i][0], steps[i][0] + .3) * (1 - rmp(t, nx - .35, nx - .05)));
+      return e;
+    },
+  });
+}
+const glowRect = (p, x, y, w, hh, color = SC.sample) => { const e = mk('rect', { x, y, width: w, height: hh, rx: 24, fill: 'none', stroke: color, 'stroke-width': 8, 'stroke-opacity': .5 }, p); put(e, { o: 0 }); return e; };
+
+/* ---------- the data (every number on screen comes from these) ---------- */
+const N_POP = 500, N_SAMPLE = 50, FRAC = N_SAMPLE / N_POP;
+const STRATA = [
+  { label: 'children', size: 100, color: SC.series[3] },
+  { label: 'adults', size: 250, color: SC.series[1] },
+  { label: 'older', size: 150, color: SC.series[2] },
+].map(s1 => ({ ...s1, alloc: s1.size * FRAC, share: s1.size / N_POP * 100 }));
+const ALLOC_SUM = sSum(STRATA.map(s1 => s1.alloc));
+const EQUAL = 2;   // the slide: two from every stratum
+// the strata field: 24 tokens, three age groups mixed through it
+const ST_N = 24, grp3 = i => i % 3;
+const BANDS = STRATA.map(s1 => ({ label: s1.label, color: s1.color }));
+const MEMBERS = [0, 1, 2].map(j => [...Array(ST_N).keys()].filter(i => grp3(i) === j));
+const PICKS = MEMBERS.flatMap(L => L.slice().sort((a, b) => sHash(a, 5) - sHash(b, 5)).slice(0, EQUAL));
+// a plain random draw of 6 from the 24 that happens to hold no child (bad luck)
+const PLAIN = [...Array(ST_N).keys()].filter(i => grp3(i) !== 0).sort((a, b) => sHash(a, 11) - sHash(b, 11)).slice(0, EQUAL * 3);
+const PLAIN_KIDS = PLAIN.filter(i => grp3(i) === 0).length;
+// systematic inside the adults stratum: every 3rd from a random start
+const SYS_STEP = 3, SYS_START = 1, SYS = MEMBERS[1].filter((_, q) => q >= SYS_START && (q - SYS_START) % SYS_STEP === 0);
+// clusters: ten blocks of eight, clusters 2 and 9 chosen
+const CL_COUNT = 10, CL_SIZE = 8, CL_CHOSEN = [2, 9], CL_STUDIED = CL_CHOSEN.length * CL_SIZE;
+// two-stage schools: 30 schools, 6 chosen, 10 children from each
+const SCH_N = 30, SCH_KIDS = 20, SCH_TAKE = 10;
+const SCH_CHOSEN = [...Array(SCH_N).keys()].sort((a, b) => sHash(a, 21) - sHash(b, 21)).slice(0, 6).sort((a, b) => (a % 10) - (b % 10) || a - b);
+const SCH_TOTAL = SCH_CHOSEN.length * SCH_TAKE;
+const KID_PICKS = j => [...Array(SCH_KIDS).keys()].sort((a, b) => sHash(a, 30 + j) - sHash(b, 30 + j)).slice(0, SCH_TAKE);
+// the slide's five-stage chain
+const CHAIN = [
+  { label: 'States', n: 4, pick: [1], kind: 'region', names: ['A', 'B', 'C', 'D'] },
+  { label: 'Districts', n: 4, pick: [1], kind: 'tile', names: ['D1', 'D2', 'D3', 'D4'] },
+  { label: 'Villages', n: 4, pick: [1], kind: 'tile', names: ['V1', 'V2', 'V3', 'V4'] },
+  { label: 'Households', n: 6, pick: [4], kind: 'house', names: ['H1', 'H2', 'H3', 'H4', 'H5', 'H6'] },
+  { label: 'Members', n: 5, pick: [3, 4], kind: 'person', names: ['M1', 'M2', 'M3', 'M4', 'M5'] },
+];
+const CHAIN_FINAL = CHAIN[CHAIN.length - 1].pick.length;
+const PROB = ['sampling', 'probability', 'simple', 'systematic', 'stratified', 'cluster', 'multistage'];
+
+/* ---------- page-local pieces ---------- */
+// four regions of a country (A, B top; C, D bottom), drawn around (0, 0) about 860 × 500
+const REGIONS = [
+  { id: 'A', pts: [[-420, -220], [-40, -250], [-10, 0], [-440, 0]] },
+  { id: 'B', pts: [[-40, -250], [380, -210], [420, 0], [-10, 0]] },
+  { id: 'C', pts: [[-440, 0], [-10, 0], [-20, 250], [-400, 210]] },
+  { id: 'D', pts: [[-10, 0], [420, 0], [360, 240], [-20, 250]] },
+];
+function regionMap(p, { x = 0, y = 0, s = 1, o = 1, hi = null, letters = true } = {}) {
+  const g = G(p, { x, y, s, o });
+  REGIONS.forEach((r, i) => {
+    const c = SC.series[i % 4 === 0 ? 4 : i % 4 === 1 ? 1 : i % 4 === 2 ? 5 : 3];
+    path(g, 'M' + r.pts.map(q => q.join(' ')).join('L') + 'Z', { fill: c, 'fill-opacity': r.id === hi ? .55 : .22, stroke: r.id === hi ? SC.sample : c, 'stroke-width': r.id === hi ? 6 : 3, 'stroke-linejoin': 'round' });
+    if (letters) { const cx = sMean(r.pts.map(q => q[0])), cy = sMean(r.pts.map(q => q[1])); T(g, r.id, { x: cx, y: cy + 22, size: 64, weight: 800, anchor: 'middle', fill: SC.cream }); }
+  });
+  return g;
+}
+// a random draw: a box whose number spins and lands (pure function of t). lands: [[t0, t1, value] …]
+function spinner(p, { x, y, lands, label = 'random draw', prefix = 'cluster ' }) {
+  const g = G(p, { x, y, o: 0 });
+  rbox(g, -130, -50, 260, 100, { stroke: SC.sample, sw: 4 });
+  lbl(g, label, 0, -66, { size: 22, fill: SC.dim });
+  const tx = lbl(g, prefix + '?', 0, 14, { size: 38, weight: 800, fill: SC.sample });
+  g.set = t => {
+    let s1 = prefix + '?';
+    for (const [t0, t1, v] of lands) {
+      if (t >= t1) s1 = prefix + v;
+      else if (t >= t0) s1 = prefix + (1 + Math.floor(sHash(Math.floor(t * 9), 3) * CL_COUNT));
+    }
+    if (tx.textContent !== s1) tx.textContent = s1;
+    return g;
+  };
+  return g;
+}
+// a school tile
+function schoolTile(p, x, y, sz = 64) {
+  const g = G(p, { x, y });
+  const bg = mk('rect', { x: -sz / 2, y: -sz / 2, width: sz, height: sz, rx: 10, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2.5 }, g);
+  statIcon(g, 'school', { size: sz * .62, color: SC.dim });
+  g.bg = bg;
+  return g;
+}
+// the centre of cluster block b (1-based) in a clusters personField placed at (fx, fy) with w × h, 5 per row
+const blockAt = (b, fx, fy, w, h) => [fx - w / 2 + w / 5 * ((b - 1) % 5 + .5), fy - h / 2 + h / 2 * (Math.floor((b - 1) / 5) + .5)];
+// small pictures for the choose table, each about 150 × 76 around (0, 0)
+function miniPic(p, kind, x, y) {
+  const g = G(p, { x, y });
+  if (kind === 'simple') {
+    for (let i = 0; i < 6; i++) personToken(g, { x: -58 + (i % 3) * 30, y: -14 + Math.floor(i / 3) * 34, h: 26, color: SC.data });
+    rbox(g, 20, -36, 52, 72, { stroke: SC.frame, sw: 2, rx: 6 });
+    path(g, 'M30 -22H62M30 -8H62M30 6H62M30 20H62', { stroke: SC.dim, 'stroke-width': 3 });
+  } else if (kind === 'strat') {
+    STRATA.forEach((s1, j) => {
+      rbox(g, -74, -36 + j * 25, 148, 21, { stroke: s1.color, fill: s1.color, fo: .18, sw: 2, rx: 6 });
+      for (let i = 0; i < 5; i++) mk('circle', { cx: -54 + i * 26, cy: -25.5 + j * 25, r: 6, fill: i === 1 + j ? SC.sample : s1.color }, g);
+    });
+  } else if (kind === 'syst') {
+    for (let i = 0; i < 9; i++) mk('rect', { x: -72 + i * 16.5, y: -24, width: 11, height: 48, rx: 3, fill: (i - 1) % 3 === 0 ? SC.sample : SC.faint }, g);
+    path(g, 'M-58 -32Q-41 -48 -25 -32M-25 -32Q-8 -48 8 -32M8 -32Q25 -48 41 -32', { stroke: SC.sample, 'stroke-width': 2.5, fill: 'none' });
+  } else if (kind === 'cluster') {
+    for (let b = 0; b < 10; b++) mk('rect', { x: -72 + (b % 5) * 30, y: -32 + Math.floor(b / 5) * 34, width: 24, height: 28, rx: 5, fill: b === 1 || b === 8 ? SC.sample : SC.faint }, g);
+  } else if (kind === 'area') {
+    regionMap(g, { s: .16, letters: false, hi: 'B' });
+  }
+  return g;
+}
+
+/* ---------- practice and check layouts ---------- */
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'Five hundred patients', (m, D) => {
+  const p = panel(0), tW = m('ward'), tF = m('field'), tT = m('tree'), t3 = m('three');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  cam.to({ z: 1.06, y: 470 }, tW, 5).to({ z: 1, y: 450 }, tF - .3, 1.2);
+  const wd = ward(W, { x: 800, y: 450, beds: 6, windows: 0 });
+  const ttl = G(W, { o: 0 });
+  lbl(ttl, 'BIOSTATISTICS · CHAPTER 4 · LESSON 4', 800, 160, { size: 22, fill: SC.dim });
+  lbl(ttl, 'Stratified, cluster', 800, 250, { size: 58, weight: 800 });
+  lbl(ttl, 'and multistage samples', 800, 324, { size: 58, weight: 800 });
+  const cb = clipboard(W, { x: 800, y: 240, title: 'Study plan', rows: [['Patients in the hospital', sFmt(N_POP)], ['Patients we can examine', sFmt(N_SAMPLE)]], size: 26, o: 0 });
+  // the chapter's thread: the population field with its frame, and the sampling tree
+  const fld = personField(W, { x: 560, y: 215, n: 60, w: 620, h: 220, size: 26, label: 'the population' });
+  const fr = frameList(W, { x: 1180, y: 215, items: Array(6).fill('patient'), title: 'Sampling frame', rowH: 30 });
+  const more = lbl(W, `… down to ${sFmt(N_POP)}`, 1180, 395, { size: 20, fill: SC.dim, o: 0 });
+  const tree = samplingTree(W, { x: 800, y: 650, s: .78 });
+  const LIT = ['stratified', 'cluster', 'multistage'], LT = [t3 + 1.9, t3 + 2.9, t3 + 3.7];
+  clockRun(t => {
+    wd.fill(rmp(t, .2, 1.8)).dim(rmp(t, tW, tW + 1));
+    setO(wd, 1 - rmp(t, tF - .3, tF + .6));
+    setO(ttl, rmp(t, .2, .9) * (1 - rmp(t, tW - .5, tW - .1)));
+    setO(cb, rmp(t, tW, tW + .4) * (1 - rmp(t, tF - .3, tF + .2)));
+    cb.fill(rmp(t, tW + .6, tW + 4.8));
+    setO(fld, rmp(t, tF, tF + .6)); fld.outline(rmp(t, tF + .4, tF + 1));
+    setO(fr, rmp(t, tF + 1.6, tF + 2)); fr.build(rmp(t, tF + 1.8, tF + 3.4)); setO(more, rmp(t, tF + 3.2, tF + 3.6));
+    setO(tree, rmp(t, tT, tT + .2));
+    tree.build(rmp(t, tT, tT + 1.4) * 5 / 12);
+    tree.show('nonprobLeaves', rmp(t, tT + 1, tT + 1.6));
+    tree.focus(PROB, rmp(t, tT + 1.4, tT + 2.2));
+    tree.tick(['simple', 'systematic'], rmp(t, tT + 3.3, tT + 3.8));
+    LIT.forEach((id, i) => { tree.show(id, .3 * rmp(t, tT + 1, tT + 1.6) + .7 * rmp(t, LT[i], LT[i] + .3)); tree.glow(id, rmp(t, LT[i], LT[i] + .4)); });
+  }, D);
+}],
+
+/* ---------- strat ---------- */
+['strat', 'The stratified random sample', (m, D) => {
+  const p = panel(0), tD = m('divide'), tR = m('draw'), tY = m('why'), tS = m('sys');
+  show(lbl(p, 'Stratified random sample', 800, 62, { size: 38, weight: 800, fill: SC.sample, o: 0 }), .2, .5);
+  const cap = stepTxt(p, [[2.7, 'done when a character is not equally distributed'], [tD + .1, 'Step 1: divide the population into strata (alike inside)'],
+    [tR + .1, 'Step 2: a simple random sample from each stratum'], [tY + .1, 'a plain random draw could miss a whole group'],
+    [tY + 6.4, 'a stratified draw puts every group in'], [tS + .1, 'or a systematic sample inside a stratum']], { x: 800, y: 112, size: 28 });
+  const FB = { x: 800, y: 480, w: 900, h: 560 };
+  const main = G(p);
+  const fld = personField(main, { ...FB, n: ST_N, size: 48, bands: BANDS, groupOf: grp3 });
+  fld.group(1);
+  const sysPts = SYS.map(i => fld.pt(i));
+  fld.group(0);
+  const sysT = G(main, { o: 0 });
+  lbl(sysT, `every ${SYS_STEP}rd,`, FB.x + FB.w / 2 - 20, sysPts[1][1] - 6, { size: 22, weight: 800, fill: SC.cream, anchor: 'end' });
+  lbl(sysT, 'random start', FB.x + FB.w / 2 - 20, sysPts[1][1] + 22, { size: 22, weight: 800, fill: SC.cream, anchor: 'end' });
+  const legend = G(p, { o: 0 });
+  STRATA.forEach((s1, j) => labelChip(legend, s1.label === 'older' ? 'older patients' : s1.label, { x: 520 + j * 280, y: 820, color: s1.color, size: 24, solid: true }));
+  // the plain draw that misses the children
+  const ins = G(p, { o: 0 });
+  const pf = personField(ins, { x: 800, y: 470, n: ST_N, w: 760, h: 400, size: 46 });
+  MEMBERS.forEach((L, j) => pf.mark(L, STRATA[j].color, 1));
+  pf.pick(PLAIN, 1);
+  lbl(ins, `a plain random draw of ${PLAIN.length}`, 800, 210, { size: 28, weight: 800 });
+  const kid = labelChip(ins, `children in the sample: ${PLAIN_KIDS}`, { x: 800, y: 760, color: STRATA[0].color, size: 26 });
+  kid.cross(1);
+  const PT = PICKS.map((_, j) => tR + 1.2 + j * .62);
+  clockRun(t => {
+    cap.set(t);
+    MEMBERS.forEach((L, j) => fld.mark(L, STRATA[j].color, rmp(t, 10.2 + j * .9, 10.8 + j * .9)));
+    setO(legend, rmp(t, 10.2, 10.8) * (1 - rmp(t, tD + 1, tD + 1.5)));
+    fld.group(rmp(t, tD + .3, tD + 3));
+    fld.counts(rmp(t, tR + .6, tR + 1));
+    fld.pick(PICKS.filter((_, j) => t >= PT[j]), 1);
+    fld.ring(PICKS.filter((_, j) => t >= PT[j] - .45 && t < PT[j] + .25).concat(t >= tS + 1.4 ? SYS : []), 1, t >= tS + 1.4 ? SC.cream : SC.sample);
+    setO(sysT, rmp(t, tS + 1.8, tS + 2.2));
+    setO(main, 1 - rmp(t, tY + 1.6, tY + 2) + rmp(t, tY + 6.6, tY + 7));
+    setO(ins, rmp(t, tY + 2, tY + 2.4) * (1 - rmp(t, tY + 6.2, tY + 6.6)));
+    kid.cross(rmp(t, tY + 3.6, tY + 4));
+  }, D);
+}],
+
+/* ---------- alloc ---------- */
+['alloc', 'The sums', (m, D) => {
+  const p = panel(0), tN = m('tenth'), tT = m('total'), tE = m('equal');
+  show(lbl(p, `${sFmt(N_POP)} patients, a sample of ${sFmt(N_SAMPLE)}`, 800, 62, { size: 36, weight: 800, o: 0 }), .2, .5);
+  const fracT = lbl(p, `${sFmt(N_SAMPLE)} ÷ ${sFmt(N_POP)} = one tenth of each stratum`, 800, 112, { size: 28, weight: 700, fill: SC.sample, o: 0 });
+  const tb = dataTable(p, { x: 450, y: 420, cols: [{ title: 'Stratum', w: 230, align: 'start' }, { title: 'Size', w: 150 }, { title: 'Sample', w: 190, color: SC.sample }],
+    rows: STRATA.map(s1 => [s1.label, s1.size, s1.alloc]), total: ['Total', N_POP, ALLOC_SUM], rowH: 64, headH: 60, size: 28 });
+  const sw = STRATA.map((s1, r) => { const [, y] = tb.pt(r, 0); return mk('circle', { cx: 145, cy: y, r: 12, fill: s1.color }, p); });
+  // the two bars: the population and the sample, in the same proportions
+  const BX = 880, BW = 620, bars = [[N_POP, 'Population', 290, s1 => s1.size], [N_SAMPLE, 'Sample', 470, s1 => s1.alloc]].map(([tot, name, y, val]) => {
+    const g = G(p, { o: 0 });
+    T(g, `${name}: ${sFmt(tot)}`, { x: BX, y: y - 16, size: 26, weight: 800, anchor: 'start', fill: name === 'Sample' ? SC.sample : SC.cream });
+    let x0 = BX;
+    const segs = STRATA.map(s1 => { const w = val(s1) / tot * BW, sg = { x0, w, el: path(g, 'M0 0', { fill: s1.color }), tx: lbl(g, sFmt(val(s1) / tot * 100) + ' %', x0 + w / 2, y + 38, { size: 22, weight: 800, fill: SC.board }) }; x0 += w; return sg; });
+    return { g, y, segs };
+  });
+  const mirror = lbl(p, 'the sample mirrors the population', BX + BW / 2, 580, { size: 26, weight: 800, fill: SC.good, o: 0 });
+  const eq = G(p, { o: 0 });
+  rbox(eq, 880, 640, 620, 150, { stroke: SC.cardEdge, sw: 2.5, rx: 18 });
+  lbl(eq, `equal draw, as the slide: ${STRATA.map(() => EQUAL).join(' + ')} = ${EQUAL * STRATA.length}`, 1190, 690, { size: 26, weight: 800 });
+  const eq2 = lbl(eq, 'either way: random inside each stratum', 1190, 740, { size: 24, weight: 700, fill: SC.dim, o: 0 });
+  const RT = STRATA.map((_, r) => tN + 1.6 + r * 1.3);
+  clockRun(t => {
+    tb.rows(rmp(t, 1.2, 8));
+    tb.col(2, rmp(t, tN, tN + .3));
+    STRATA.forEach((s1, r) => tb.text(r, 2, t < RT[r] ? '' : Math.round(s1.alloc * rmp(t, RT[r], RT[r] + .7))));
+    tb.text('total', 2, t < tT + .4 ? '' : ALLOC_SUM);
+    tb.ring('total', 2, hld(t, tT + .4, tT + 4.4));
+    STRATA.forEach((_, r) => tb.hiRow(r, hld(t, RT[r] - .2, RT[r] + 1.4), STRATA[r].color));
+    sw.forEach((e, r) => setO(e, rmp(t, 1.2 + r * 1.7, 2 + r * 1.7)));
+    setO(fracT, rmp(t, 8.3, 8.8));
+    bars.forEach((b, j) => {
+      const k = io(rmp(t, j ? tT + .2 : 2, j ? tT + 1.6 : 7));
+      setO(b.g, rmp(t, j ? tT : 1.8, (j ? tT : 1.8) + .4));
+      b.segs.forEach(sg => {
+        const w = Math.max(0, Math.min(sg.w, BW * k - (sg.x0 - BX)));
+        setD(sg.el, w > .5 ? `M${sg.x0.toFixed(1)} ${b.y}h${w.toFixed(1)}v56h${(-w).toFixed(1)}Z` : 'M0 0');
+        setO(sg.tx, w >= sg.w - .5 ? 1 : 0);
+      });
+    });
+    setO(mirror, rmp(t, tT + 2.6, tT + 3));
+    setO(eq, rmp(t, tE, tE + .4)); setO(eq2, rmp(t, tE + 4.9, tE + 5.3));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  const staff = personField(p, { x: 320, y: 470, n: 18, w: 520, h: 420, size: 40, bands: [{ label: 'doctors', color: SC.series[1] }, { label: 'nurses', color: SC.series[2] }, { label: 'technicians', color: SC.series[4] }], groupOf: i => i % 3 });
+  staff.group(1);
+  lbl(p, 'hospital staff', 320, 222, { size: 26, weight: 800, fill: SC.dim });
+  lbl(p, 'strata ready: what next?', 320, 730, { size: 26, weight: 800, fill: SC.sample });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-strat', prompt: ['A hospital splits its staff into doctors, nurses and technicians. What does a stratified sample do next?'],
+  build: choice([['Studies every member of one group'], ['Draws a random sample from each group'], ['Picks every third name from the whole list'], ['Asks for volunteers']], 1,
+    'Right. Step two: a simple random (or systematic) sample from every stratum.',
+    ['Taking every member of a chosen group is a cluster sample.', null,
+      'Every third name from the whole list is a systematic sample, with no strata.',
+      'Volunteers are not a random sample at all.']),
+}], done) }],
+
+/* ---------- cluster ---------- */
+['cluster', 'The cluster sample', (m, D) => {
+  const p = panel(0), tE = m('easy'), tTen = m('ten'), tA = m('all'), tF = m('frame'), tC = m('cost');
+  show(lbl(p, 'Cluster sample', 800, 62, { size: 38, weight: 800, fill: SC.sample, o: 0 }), .2, .5);
+  const cap = stepTxt(p, [[1.7, 'the sampling unit is a group of individuals: a cluster'], [tE + .1, 'easier to study people in small areas'],
+    [tTen + .1, 'choose clusters at random'], [tA + .1, 'every member of a chosen cluster is studied'],
+    [tF + .1, 'needed: a list of clusters, not of every person'], [tC + .1, 'the price: more people for the same precision']], { x: 800, y: 112, size: 28 });
+  const FC = { x: 700, y: 470, w: 1000, h: 440 };
+  const main = G(p);
+  const fld = personField(main, { ...FC, layout: 'clusters', clusters: { count: CL_COUNT, size: CL_SIZE, cols: 5 }, size: 34, color: SC.data });
+  const chips = G(p, { o: 0 });
+  [['city block', 'house'], ['family', 'family'], ['school class', 'school']].forEach(([s1, ic], i) => {
+    statIcon(chips, ic, { x: 400 + i * 300 - 92, y: 790, size: 44, color: SC.series[1] });
+    labelChip(chips, s1, { x: 400 + i * 300 + 30, y: 790, size: 24, color: SC.series[1] });
+  });
+  // why: scattered people make a long trip; a block makes a short one
+  const sc = G(p, { o: 0 });
+  const spf = personField(sc, { x: 800, y: 470, n: CL_COUNT * CL_SIZE, w: 1300, h: 560, size: 28, color: SC.data });
+  const stops = [5, 19, 31, 44, 52, 63, 71, 78].map(i => spf.pt(i)).sort((a, b) => Math.atan2(a[1] - 470, a[0] - 800) - Math.atan2(b[1] - 470, b[0] - 800));
+  const longR = path(sc, 'M0 0', { stroke: SC.outlier, 'stroke-width': 5, fill: 'none', 'stroke-linejoin': 'round' });
+  const scT = lbl(sc, 'scattered: a long trip', 800, 820, { size: 26, weight: 800, fill: SC.outlier });
+  const shortPts = [8, 9, 10, 11, 15, 14, 13, 12].map(i => fld.pt(i));
+  const shortR = path(main, 'M0 0', { stroke: SC.good, 'stroke-width': 5, fill: 'none', 'stroke-linejoin': 'round' });
+  const shT = lbl(p, 'one small area: a short trip', 800, 790, { size: 26, weight: 800, fill: SC.good, o: 0 });
+  // the random draw lands on 2, then 9
+  const spin = spinner(p, { x: 1390, y: 330, lands: [[tTen + 2.6, tTen + 4.2, CL_CHOSEN[0]], [tTen + 4.6, tTen + 5.6, CL_CHOSEN[1]]] });
+  const rings = CL_CHOSEN.map(b => { const [x, y] = blockAt(b, FC.x, FC.y, FC.w, FC.h); return glowRect(p, x - 100, y - 104, 200, 208); });
+  const RNG = [tTen + 4.2, tTen + 5.6];
+  const count = lbl(p, `${CL_CHOSEN.length} clusters × ${CL_SIZE} people = ${CL_STUDIED} studied`, 700, 750, { size: 36, weight: 800, fill: SC.sample, o: 0 });
+  const fr = frameList(p, { x: 1390, y: 470, items: Array(CL_COUNT).fill('cluster'), title: 'List of clusters', rowH: 30 });
+  clockRun(t => {
+    cap.set(t);
+    setO(chips, rmp(t, 3.6, 4.1) * (1 - rmp(t, tE - .3, tE)));
+    setO(main, rmp(t, .3, .9) * (1 - rmp(t, tE + .1, tE + .5)) + rmp(t, tE + 4.4, tE + 4.8));
+    setO(sc, rmp(t, tE + .5, tE + .9) * (1 - rmp(t, tE + 4, tE + 4.4)));
+    setD(longR, lineTo(stops, rmp(t, tE + 1.2, tE + 3.4)));
+    setO(scT, rmp(t, tE + 2.4, tE + 2.8));
+    setD(shortR, lineTo(shortPts, rmp(t, tE + 4.8, tE + 5.6)));
+    setO(shortR, 1 - rmp(t, tTen - .3, tTen));
+    setO(shT, rmp(t, tE + 5.2, tE + 5.6) * (1 - rmp(t, tTen - .3, tTen)));
+    setO(spin, rmp(t, tTen + 2.2, tTen + 2.6) * (1 - rmp(t, tF, tF + .4))); spin.set(t);
+    rings.forEach((r, i) => setO(r, rmp(t, RNG[i], RNG[i] + .3) * (1 - rmp(t, tA + 1, tA + 1.6))));
+    fld.blocks(CL_CHOSEN, rmp(t, tA + .3, tA + 1.3));
+    setO(count, rmp(t, tA + 3, tA + 3.4));
+    setO(fr, rmp(t, tF + .1, tF + .5)); fr.build(rmp(t, tF + .3, tF + 1.6)); fr.mark(CL_CHOSEN.map(b => b - 1), rmp(t, tF + 1.8, tF + 2.3));
+  }, D);
+}],
+
+/* ---------- versus ---------- */
+['versus', 'Strata versus clusters', (m, D) => {
+  const p = panel(0), tS = m('st'), tC = m('cl'), tT = m('tip');
+  show(lbl(p, 'Do not mix them up', 800, 62, { size: 36, weight: 800, o: 0 }), .2, .5);
+  const L = G(p, { o: 0 }), R = G(p, { o: 0 });
+  rbox(L, 60, 140, 700, 560); rbox(R, 840, 140, 700, 560);
+  lbl(L, 'Stratified', 410, 196, { size: 34, weight: 800, fill: SC.sample });
+  lbl(R, 'Cluster', 1190, 196, { size: 34, weight: 800, fill: SC.sample });
+  const sf = personField(L, { x: 410, y: 450, n: ST_N, w: 620, h: 420, size: 38, bands: BANDS, groupOf: grp3 });
+  sf.group(1).pick(PICKS, 1).counts(1);
+  const cf = personField(R, { x: 1190, y: 440, layout: 'clusters', clusters: { count: CL_COUNT, size: CL_SIZE, cols: 5 }, w: 640, h: 390, size: 24, color: SC.data });
+  cf.blocks(CL_CHOSEN, 1);
+  const gL = glowRect(p, 54, 134, 712, 572), gR = glowRect(p, 834, 134, 712, 572);
+  const tipL = lbl(p, 'all groups, some members', 410, 770, { size: 32, weight: 800, fill: SC.cream, o: 0 });
+  const tipR = lbl(p, 'some groups, all members', 1190, 770, { size: 32, weight: 800, fill: SC.cream, o: 0 });
+  clockRun(t => {
+    setO(gL, hld(t, tS, tC)); setO(gR, hld(t, tC, tT));
+    setO(L, rmp(t, .3, .8) * (1 - .55 * hld(t, tC, tT)));
+    setO(R, rmp(t, .6, 1.1) * (1 - .55 * hld(t, tS + .2, tC)));
+    setO(tipL, rmp(t, tT + .6, tT + 1)); setO(tipR, rmp(t, tT + 4.3, tT + 4.7));
+  }, D);
+}],
+
+/* ---------- multi ---------- */
+['multi', 'The multistage sample', (m, D) => {
+  const p = panel(0), tTw = m('two'), tS = m('sums'), tM = m('more'), tC = m('chain'), tD = m('diff');
+  show(lbl(p, 'Multistage sample', 800, 62, { size: 38, weight: 800, fill: SC.sample, o: 0 }), .2, .5);
+  // a wide area
+  const mp = regionMap(p, { x: 800, y: 440, o: 0 });
+  const wideT = lbl(p, 'a wide geographical area', 800, 760, { size: 30, weight: 800, fill: SC.cream, o: 0 });
+  // two stages: schools, then children
+  const S1 = G(p, { o: 0 });
+  lbl(S1, '1st stage: a random sample of schools', 800, 132, { size: 26, weight: 800, fill: SC.series[1] });
+  const tiles = [...Array(SCH_N).keys()].map(i => schoolTile(S1, 440 + (i % 10) * 80, 196 + Math.floor(i / 10) * 80));
+  const S2 = G(p, { o: 0 });
+  const kidF = SCH_CHOSEN.map((s0, j) => {
+    const gx = 800 + (j - 2.5) * 230;
+    const tl = tiles[s0], [sx, sy] = [st(tl).x, st(tl).y];
+    path(S2, `M${sx} ${sy + 34}L${gx} 516`, { stroke: SC.sample, 'stroke-width': 2.5, 'stroke-dasharray': '7 6', fill: 'none' });
+    return personField(S2, { x: gx, y: 600, layout: 'grid', n: SCH_KIDS, cols: 5, w: 190, h: 150, size: 28, color: SC.data });
+  });
+  const s2T = lbl(S2, `2nd stage: a random sample of children in each chosen school`, 800, 736, { size: 26, weight: 800, fill: SC.series[1] });
+  const sumT = lbl(p, `${SCH_N} schools → ${SCH_CHOSEN.length} chosen → ${SCH_CHOSEN.length} × ${SCH_TAKE} = ${SCH_TOTAL} children`, 800, 818, { size: 32, weight: 800, fill: SC.sample, o: 0 });
+  // more stages
+  const tr4 = stepTrack(p, { x: 800, y: 430, labels: ['towns', 'districts', 'streets', 'houses'], gap: 300, size: 26, o: 0 });
+  const tr5 = stepTrack(p, { x: 800, y: 150, labels: CHAIN.map(c => c.label.toLowerCase()), gap: 290, size: 22, r: 22, o: 0 });
+  // the slide's chain
+  const CW = 1450, CH = 280, CY = 500;
+  const ch = stageChain(p, { x: 800, y: CY, w: CW, h: CH, stages: CHAIN, o: 0 });
+  const pw = (CW - 60 * (CHAIN.length - 1)) / CHAIN.length;
+  const names = G(p, { o: 0 }), picksT = [];
+  CHAIN.forEach((c, j) => {
+    const cx = 800 - CW / 2 + pw / 2 + j * (pw + 60), cols = Math.ceil(Math.sqrt(c.n * pw / CH)), rows = Math.ceil(c.n / cols);
+    const cw = (pw - 30) / cols, chh = (CH - 30) / rows, u = Math.min(cw, chh) * .78;
+    c.names.forEach((nm, i) => {
+      const ux = cx - pw / 2 + 15 + cw * (i % cols + .5), uy = CY - CH / 2 + 15 + chh * (Math.floor(i / cols) + .5);
+      const yy = c.kind === 'person' ? uy + u * .5 + 20 : c.kind === 'house' ? uy + u * .3 : uy + 8;
+      T(names, nm, { x: ux, y: yy, size: c.kind === 'region' ? 30 : 18, weight: 800, anchor: 'middle', fill: c.kind === 'person' ? SC.dim : SC.board });
+    });
+    const pk = c.pick.map(i => c.names[i]);
+    picksT.push(lbl(p, j === 0 ? 'State ' + pk[0] : pk.join(' and '), cx, CY + CH / 2 + 40, { size: 24, weight: 800, fill: SC.sample, o: 0 }));
+  });
+  const finT = stepTxt(p, [[tC + 13.5, `final sample: ${CHAIN_FINAL} household members`], [tD + .1, 'a random draw at every stage; the last one forms the final sample']], { x: 800, y: 790, size: 30, fill: SC.cream });
+  // chain stage u (0 … 5) against the words "State B … members four and five"
+  const KEYS = [[6.9, 0], [7.9, 1], [9.1, 2], [10.3, 3], [11.6, 4], [13.4, 5]].map(([dt, u]) => [tC + dt, u]);
+  const uAt = t => { if (t <= KEYS[0][0]) return 0; for (let i = 1; i < KEYS.length; i++) if (t <= KEYS[i][0]) return lrp(KEYS[i - 1][1], KEYS[i][1], (t - KEYS[i - 1][0]) / (KEYS[i][0] - KEYS[i - 1][0])); return CHAIN.length; };
+  clockRun(t => {
+    setO(mp, rmp(t, .4, 1) * (1 - rmp(t, tTw - .2, tTw + .3))); setO(wideT, rmp(t, 3.2, 3.6) * (1 - rmp(t, tTw - .2, tTw + .3)));
+    setO(S1, rmp(t, tTw + .3, tTw + .8) * (1 - rmp(t, tM - .3, tM + .2)));
+    SCH_CHOSEN.forEach((s0, j) => { const k = rmp(t, tTw + 3.6 + j * .35, tTw + 3.9 + j * .35); const b = tiles[s0].bg; const c = skMix(SC.card, SC.sample, k); if (b._f !== c) { b.setAttribute('fill', c); b.setAttribute('stroke', skMix(SC.cardEdge, SC.sample, k)); b._f = c; } });
+    setO(S2, rmp(t, tTw + 5.8, tTw + 6.4) * (1 - rmp(t, tM - .3, tM + .2)));
+    kidF.forEach((f, j) => f.pick(KID_PICKS(j), rmp(t, tTw + 7.4 + j * .3, tTw + 8 + j * .3)));
+    setO(s2T, rmp(t, tTw + 6.2, tTw + 6.6));
+    setO(sumT, rmp(t, tS + 3.5, tS + 4) * (1 - rmp(t, tM - .3, tM + .2)));
+    setO(tr4, rmp(t, tM + .3, tM + .6) * (1 - rmp(t, tC - .3, tC + .1))); tr4.build(rmp(t, tM + .6, tM + 4.4));
+    setO(tr5, rmp(t, tC - .1, tC + .3)); tr5.build(rmp(t, tC + .4, tC + 5.8));
+    const u = uAt(t);
+    CHAIN.forEach((_, j) => tr5.lit(j, rmp(u, j + .5, j + .9) * (1 - rmp(u, j + 1.5, j + 1.9))));
+    setO(ch, rmp(t, tC + 6.7, tC + 6.9)); ch.stage(u / CHAIN.length);
+    setO(names, rmp(t, tC + 6.7, tC + 7));
+    picksT.forEach((e, j) => setO(e, rmp(u, j + .6, j + 1)));
+    finT.set(t);
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  regionMap(p, { x: 320, y: 220, s: .5, letters: false });
+  stepTrack(p, { x: 220, y: 560, labels: ['regions', 'towns', 'streets', 'houses'], vertical: true, gap: 72, r: 20, size: 22 });
+  lbl(p, 'a random choice at each step', 320, 850, { size: 24, weight: 700, fill: SC.dim });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-multi', prompt: ['A team surveys a whole country: regions at random, then towns, then streets, then houses. Which method is this?'],
+  build: choice([['Stratified random sample'], ['Systematic random sample'], ['Multistage random sample'], ['Simple random sample']], 2,
+    'Right. A random draw at each successive stage, over a wide area: a multistage sample.',
+    ['A stratified sample divides people into alike groups and samples every group.',
+      'A systematic sample takes every kth unit from one list.', null,
+      'A simple random sample draws people straight from one full list.']),
+}], done) }],
+
+/* ---------- choose ---------- */
+['choose', 'Choosing a technique', (m, D) => {
+  const p = panel(0), RT = ['simple', 'strat', 'syst', 'group', 'area'].map(k => m(k));
+  const tree = samplingTree(p, { x: 800, y: 172, s: .6 });
+  const head = G(p, { o: 0 });
+  T(head, 'Population character', { x: 260, y: 312, size: 24, weight: 800, fill: SC.dim });
+  T(head, 'Appropriate technique', { x: 1340, y: 312, size: 24, weight: 800, fill: SC.dim, anchor: 'middle' });
+  const ROWS = [
+    ['simple', 'simple', 'Homogeneous (uniform), with a full list of its units', 'a random number table or a computer program', 'Simple random'],
+    ['strat', 'stratified', 'Heterogeneous: both sexes, all ages', 'strata, then a simple random or systematic sample in each', 'Stratified'],
+    ['syst', 'systematic', 'A list of all the units', 'every 3rd, 5th or 10th, from a random start', 'Systematic'],
+    ['cluster', 'cluster', 'The sampling unit is a group (a family, a class)', 'every member of a chosen group is studied', 'Cluster'],
+    ['area', 'multistage', 'A wide geographical area', 'a random draw at each stage in turn', 'Multistage'],
+  ];
+  const rows = ROWS.map(([pic, , a, b, tech], i) => {
+    const g = G(p, { o: 0 }), y = 372 + i * 92;
+    rbox(g, 60, y - 40, 1480, 80, { stroke: SC.rule, sw: 2, rx: 16 });
+    miniPic(g, pic, 155, y);
+    T(g, a, { x: 260, y: y - 6, size: 25, weight: 800 });
+    T(g, b, { x: 260, y: y + 24, size: 20, weight: 600, fill: SC.dim });
+    const c = labelChip(g, tech, { x: 1340, y, color: SC.sample, size: 24 });
+    return { g, c, hi: glowRect(p, 54, y - 46, 1492, 92) };
+  });
+  clockRun(t => {
+    setO(tree, rmp(t, .2, .7)); tree.focus(PROB, 1);
+    setO(head, rmp(t, .6, 1.1));
+    rows.forEach((r, i) => {
+      const t0 = RT[i] + .2, t1 = RT[i + 1] ?? D + 5;
+      pose(r.g, 40 * (1 - io(rmp(t, t0, t0 + .5))), 0, rmp(t, t0, t0 + .4));
+      r.c.lit(rmp(t, t0 + 2, t0 + 2.4));
+      setO(r.hi, hld(t, t0, t1 - .1));
+      tree.glow(ROWS[i][1], hld(t, t0 + 2, t1 - .1)).tick(ROWS[i][1], rmp(t, t1 - .1, t1 + .3));
+    });
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'Summary', (m, D) => {
+  const p = panel(0), T2 = m('w2'), T3 = m('w3'), T4 = m('w4'), T5 = m('w5');
+  show(lbl(p, 'One population, five ways to sample it', 800, 62, { size: 34, weight: 800, o: 0 }), .2, .5);
+  const tree = samplingTree(p, { x: 800, y: 290, s: .9 });
+  const LX = j => 800 + (-400 + (j - 2) * 156) * .9;
+  const PY = 540;
+  const pics = [0, 1, 2, 3, 4].map(j => G(p, { x: LX(j), y: PY, o: 0 }));
+  [pics[0], pics[1]].forEach(g => { rbox(g, -36, -46, 72, 92, { stroke: SC.frame, sw: 2.5, rx: 8 }); path(g, 'M-22 -28H22M-22 -12H22M-22 4H22M-22 20H22', { stroke: SC.dim, 'stroke-width': 4 }); });
+  STRATA.forEach((s1, j) => { rbox(pics[2], -60, -42 + j * 29, 120, 24, { stroke: s1.color, fill: s1.color, fo: .2, sw: 2, rx: 6 }); mk('circle', { cx: -20 + j * 18, cy: -30 + j * 29, r: 7, fill: SC.sample }, pics[2]); });
+  for (let b = 0; b < 6; b++) mk('rect', { x: -60 + (b % 3) * 42, y: -40 + Math.floor(b / 3) * 44, width: 34, height: 36, rx: 6, fill: b === 1 || b === 5 ? SC.sample : SC.faint }, pics[3]);
+  [[-48, 26], [0, 18], [42, 12]].forEach(([x, w], i) => { mk('rect', { x: x - w / 2, y: -w / 2 - 8, width: w, height: w, rx: 4, fill: i === 2 ? SC.sample : SC.faint }, pics[4]); });
+  path(pics[4], 'M-35 -21L-9 -17M-35 5L-9 1M9 -14L36 -14M9 4L36 4', { stroke: SC.outlier, 'stroke-width': 2, 'stroke-dasharray': '4 3' });
+  const cap = stepTxt(p, [[.6, 'every unit is chosen at random'], [3, 'simple and systematic: a list of everyone'], [T2, 'stratified: alike groups, a sample from every group'],
+    [T3, 'cluster: whole groups, everyone inside'], [T4, 'multistage: random choices down the levels'], [T5, 'all five: a known chance for every unit']], { x: 800, y: 690, size: 32, fill: SC.cream });
+  const gen = lbl(p, 'so we can generalize to the parent population', 800, 770, { size: 30, weight: 800, fill: SC.sample, o: 0 });
+  const LT = [[3, T2], [3, T2], [T2, T3], [T3, T4], [T4, T5]], IDS = ['simple', 'systematic', 'stratified', 'cluster', 'multistage'];
+  clockRun(t => {
+    setO(tree, rmp(t, .2, .7)); tree.focus(PROB, rmp(t, .6, 1.2));
+    IDS.forEach((id, j) => {
+      const [a, b] = LT[j], all = rmp(t, T5 + .3, T5 + .8);
+      tree.glow(id, Math.max(hld(t, a, b), all));
+      setO(pics[j], rmp(t, .8, 1.4) * (.35 + .65 * Math.max(hld(t, a, b), all)));
+    });
+    setO(gen, rmp(t, T5 + 4.2, T5 + 4.6));
+    cap.set(t);
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => rbox(g, 980, 90, 580, 720);
+  const cap = (g, s1, c = SC.cream) => lbl(g, s1, 1270, 770, { size: 25, weight: 700, fill: c });
+  at('def', g => {
+    frame(g);
+    personField(g, { x: 1270, y: 400, n: 16, w: 520, h: 380, size: 40, bands: [{ label: 'men', color: SC.independent }, { label: 'women', color: SC.dependent }], groupOf: i => i % 2 })
+      .group(1).pick([2, 10, 5, 13], 1).counts(1);
+    cap(g, 'two groups, a random few from each');
+  });
+  at('alloc', g => {
+    frame(g);
+    dataTable(g, { x: 1270, y: 400, cols: [{ title: 'Stratum', w: 200, align: 'start' }, { title: 'Size', w: 130 }, { title: 'Sample', w: 140, color: SC.sample }],
+      rows: STRATA.map(s1 => [s1.label, s1.size, '?']), total: ['Total', N_POP, N_SAMPLE], rowH: 60, headH: 56, size: 26 });
+    cap(g, 'the same fraction of each stratum');
+  });
+  at('why', g => {
+    frame(g);
+    const f = personField(g, { x: 1270, y: 400, n: ST_N, w: 480, h: 420, size: 40 });
+    MEMBERS.forEach((L, j) => f.mark(L, STRATA[j].color, 1));
+    f.pick(PLAIN, 1);
+    STRATA.forEach((s1, j) => labelChip(g, s1.label, { x: 1110 + j * 160, y: 690, color: s1.color, size: 20, solid: true }));
+    cap(g, `a plain draw of ${PLAIN.length}: ${PLAIN_KIDS} children`, SC.outlier);
+  });
+  const blocksPic = g => {
+    const FP = { x: 1270, y: 400, w: 540, h: 330 };
+    personField(g, { ...FP, layout: 'clusters', clusters: { count: CL_COUNT, size: CL_SIZE, cols: 5 }, size: 22, color: SC.data });
+    CL_CHOSEN.forEach(b => { const [x, y] = blockAt(b, FP.x, FP.y, FP.w, FP.h); const r = glowRect(g, x - 54, y - 79, 108, 158); put(r, { o: 1 }); });
+  };
+  at('cl', g => { frame(g); blocksPic(g); cap(g, 'two clusters chosen: who is studied?'); });
+  at('count', g => { frame(g); blocksPic(g); cap(g, `${CL_COUNT} clusters of ${CL_SIZE}; ${CL_CHOSEN.length} chosen`); });
+  at('diff', g => {
+    frame(g);
+    personField(g, { x: 1270, y: 270, n: ST_N, w: 480, h: 270, size: 30, bands: BANDS, groupOf: grp3 }).group(1).pick(PICKS, 1);
+    personField(g, { x: 1270, y: 580, layout: 'clusters', clusters: { count: CL_COUNT, size: CL_SIZE, cols: 5 }, w: 480, h: 270, size: 18, color: SC.data }).blocks(CL_CHOSEN, 1);
+    cap(g, 'all groups, or some groups?');
+  });
+  at('stage', g => {
+    frame(g);
+    for (let i = 0; i < 12; i++) { const tl = schoolTile(g, 1090 + (i % 6) * 72, 190 + Math.floor(i / 6) * 76, 58); if (i === 2 || i === 9) { tl.bg.setAttribute('fill', SC.sample); tl.bg.setAttribute('stroke', SC.sample); } }
+    [[1145, 2], [1395, 9]].forEach(([x, s0], j) => {
+      const tl = [1090 + (s0 % 6) * 72, 190 + Math.floor(s0 / 6) * 76];
+      path(g, `M${tl[0]} ${tl[1] + 30}L${x} 420`, { stroke: SC.sample, 'stroke-width': 2.5, 'stroke-dasharray': '7 6', fill: 'none' });
+      personField(g, { x, y: 520, layout: 'grid', n: 12, cols: 4, w: 190, h: 170, size: 34, color: SC.data }).pick(KID_PICKS(j).filter(i => i < 12).slice(0, 4), 1);
+    });
+    cap(g, 'schools, then children');
+  });
+  at('pick', g => { frame(g); regionMap(g, { x: 1270, y: 410, s: .6, letters: false }); cap(g, 'villages across a whole country'); });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('def');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-def', prompt: ['A population is split into men and women, and a random sample is drawn from each group. Which method is this?'],
+    build: withPic('def', choice([['cluster sample'], ['stratified random sample'], ['systematic sample'], ['multistage sample']], 1,
+      'Right. Strata first (men, women), then a random sample from each: stratified.',
+      ['A cluster sample studies every member of a few chosen groups.', null,
+        'A systematic sample takes every kth unit from one list.',
+        'A multistage sample draws down levels: regions, towns, houses.'])) },
+  { id: 'p-alloc', prompt: [`${sFmt(N_POP)} patients: ${STRATA.map(s1 => `${s1.size} ${s1.label}`).join(', ')}. A sample of ${N_SAMPLE} is drawn in proportion. How many from each stratum?`],
+    build: withPic('alloc', blanks([{ parts: STRATA.flatMap((s1, j) => [(j ? ',  ' : '') + s1.label + ' ', { box: String(s1.alloc) }]), why: `One tenth of each: ${STRATA.map(s1 => s1.alloc).join(' + ')} = ${ALLOC_SUM}.`, hint: 'Take one tenth of each stratum.' }])) },
+  { id: 'p-why', prompt: ['Why choose a stratified sample over a plain random one?'],
+    build: withPic('why', choice([['it needs no sampling frame'], ['every group is sure to appear in the sample'], ['it studies everyone'], ['it is only for a wide area']], 1,
+      'Right. A sample from every stratum means no group can be missed by bad luck.',
+      ['It still needs a list: of the members of each stratum.', null,
+        'It studies a sample from each stratum, not everyone.',
+        'A wide area calls for a multistage sample.'])) },
+  { id: 'p-cl', prompt: ['In a cluster sample, once a cluster is chosen, who is studied?'],
+    build: withPic('cl', choice([['a random few of its members'], ['one person from it'], ['every member of it'], ['the first person on its list']], 2,
+      'Right. All members of a selected cluster are included.',
+      ['A random few from each group is a stratified (or multistage) sample.', 'The cluster is the unit: all its people are studied.', null,
+        'Not just one: everyone in the cluster.'])) },
+  { id: 'p-count', prompt: [`${CL_COUNT} clusters of ${CL_SIZE} people; ${CL_CHOSEN.length} clusters are chosen. How many people are studied?`],
+    build: withPic('count', blanks([{ parts: ['people studied: ', { box: String(CL_STUDIED) }], why: `${CL_CHOSEN.length} clusters × ${CL_SIZE} people each = ${CL_STUDIED}.`, hint: 'Everyone in each chosen cluster is studied.' }])) },
+  { id: 'p-diff', prompt: ['Stratified or cluster?'],
+    build: withPic('diff', grid([
+      { parts: ['some members from every group'], ans: ['s'], why: 'All groups.' },
+      { parts: ['every member of some groups'], ans: ['c'], why: 'Whole groups.' },
+      { parts: ['the groups are age bands'], ans: ['s'], why: 'Alike inside.' },
+      { parts: ['the groups are school classes'], ans: ['c'], why: 'Natural groups.' },
+    ], [['s', 'stratified', null, 'S'], ['c', 'cluster', null, 'C']], { multi: false, text: true })) },
+  { id: 'p-stage', prompt: ['Which is a two stage sample?'],
+    build: withPic('stage', choice([['every fifth patient on a list'], ['split by sex, then sample each group'], ['one whole school class surveyed'], ['schools at random, then children inside each chosen school']], 3,
+      'Right. Two successive random draws: schools first, then children in them.',
+      ['Every fifth patient is a systematic sample.', 'Split, then sample each group: stratified.', 'A whole class studied is a cluster sample.', null])) },
+  { id: 'p-pick', prompt: ['The villages are scattered over a whole country. Which technique does the lecture suggest?'],
+    build: withPic('pick', choice([['simple random sample'], ['multistage random sample'], ['systematic random sample'], ['stratified random sample']], 1,
+      'Right. A wide geographical area: a multistage sample, drawing at each stage in turn.',
+      ['The lecture keeps that for a uniform population with a full list.', null,
+        'That needs one list of every unit, with a regular interval.',
+        'That is for a mixed population: both sexes, all ages.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

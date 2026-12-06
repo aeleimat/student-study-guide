@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 1, Lesson 2: Types of Statistics — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 1 (Introduction to Medical Statistics), lesson 2: a ward, then the statistics map with its two
+// roads; descriptive statistics on twenty patients (ages on a dot plot, the mean, seven smokers = 35 %, tables and
+// graphs, a wall: no generalizing); inferential statistics (a town, a sample of 100 flies out, 24 with hypertension, the
+// arrow back to the population, estimation with a plausible range, testing, evidence, probability, three examples);
+// the side-by-side comparison; parametric (bell curve, continuous, assumptions, t-test, ANOVA, linear regression) and
+// non-parametric (skewed, ordinal pain scale, small samples, chi-square, Mann–Whitney U) with a signpost; univariate,
+// bivariate and multivariate on three patient files; the map with all three splits; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-01/lesson-02.md.
+const CHAPTER = { number: 102, label: '1, lesson 2', title: 'Types of Statistics', minutes: 8, language: 'en', lead: false, next: '../lesson-03/' };
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const AGES = [34, 38, 41, 44, 46, 48, 49, 50, 51, 52, 53, 54, 55, 57, 58, 58, 60, 62, 64, 66];
+// the ward's order (beds), a fixed shuffle of the same twenty ages
+const WARD = AGES.map((a, i) => [sHash(i, 5), a]).sort((u, v) => u[0] - v[0]).map(r => r[1]);
+const SMOKERS = [2, 5, 8, 10, 13, 16, 18];
+const MEAN_AGE = sMean(WARD), PCT_SMOKE = SMOKERS.length / WARD.length * 100;
+// the town: a population of tokens, a sample of 100, 24 with hypertension; a 95 % range of plausible values
+const TOWN = 260, TOWN_N = 100, TOWN_HT = 24;
+const SAMPLE = Array.from({ length: TOWN }, (_, i) => i).sort((a, b) => sHash(a, 7) - sHash(b, 7)).slice(0, TOWN_N);
+const HT = Array.from({ length: TOWN_N }, (_, j) => j).sort((a, b) => sHash(a, 11) - sHash(b, 11)).slice(0, TOWN_HT).map(j => SAMPLE[j]);
+const P_HT = TOWN_HT / TOWN_N, SE_HT = Math.sqrt(P_HT * (1 - P_HT) / TOWN_N);
+const CI = [P_HT - 1.96 * SE_HT, P_HT + 1.96 * SE_HT].map(v => Math.round(v * 100));
+const PAIN = ['none', 'mild', 'moderate', 'severe'];
+const SMALL = [1.0, 1.5, 2.0, 2.5, 3.1, 4.0, 5.8, 8.6];   // eight skewed values (only their places are drawn)
+const C_PAR = SC.continuous, C_NON = SC.ordinal, C_UNI = SC.series[1], C_BI = SC.series[4], C_MUL = SC.series[3];
+
+/* ---------- small helpers ---------- */
+const r1 = v => Math.round(v * 10) / 10, r3 = v => Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
+const ramp = (t, a, b) => (t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a));
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const setO = (e, o) => { const v = r3(o); if (st(e).o !== v) put(e, { o: v }); return e; };
+const pose = (e, x, y, o) => { const s0 = st(e), nx = r1(x), ny = r1(y), no = r3(o); if (s0.x !== nx || s0.y !== ny || s0.o !== no) put(e, { x: nx, y: ny, o: no }); return e; };
+// keyframes [[t, a, b, …], …]: eased between keys, held before the first and after the last
+function keyAt(t, K) {
+  if (t <= K[0][0]) return K[0].slice(1);
+  for (let i = 1; i < K.length; i++) if (t < K[i][0]) { const a = K[i - 1], b = K[i], f = soft((t - a[0]) / (b[0] - a[0])); return a.slice(1).map((v, j) => v + (b[j + 1] - v) * f); }
+  return K[K.length - 1].slice(1);
+}
+// a centred text; t0 null = shown at once, otherwise it fades in at t0
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 26, weight: 700, anchor: 'middle', fill: SC.ink, ...o, o: t0 == null ? 1 : 0 }); if (t0 != null) show(e, t0, .4); return e; };
+const box = (g, x, y, w, h, { fill = SC.card, stroke = SC.cardEdge, sw = 3, rx = 18, dash, fo = 1 } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, 'fill-opacity': fo, stroke, 'stroke-width': sw, ...(dash ? { 'stroke-dasharray': dash } : {}) }, g);
+const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
+// a straight arrow from (x1, y1) to (x2, y2), head at the end
+function arrowShape(p, x1, y1, x2, y2, { color = SC.ink, w = 4, head = 16, o = 1 } = {}) {
+  const g = G(p, { o }), L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L, bx = x2 - ux * head, by = y2 - uy * head;
+  path(g, `M${f1(x1)} ${f1(y1)}L${f1(bx + ux * 3)} ${f1(by + uy * 3)}`, { stroke: color, 'stroke-width': w });
+  path(g, `M${f1(bx - uy * head * .6)} ${f1(by + ux * head * .6)}L${f1(x2)} ${f1(y2)}L${f1(bx + uy * head * .6)} ${f1(by - ux * head * .6)}Z`, { fill: color, stroke: color, 'stroke-width': 2 });
+  return g;
+}
+// a curved arrow (quadratic through control c), head at the end
+function curveArrow(p, [x1, y1], [cx, cy], [x2, y2], { color = SC.ink, w = 4, head = 18, o = 1 } = {}) {
+  const g = G(p, { o }), L = Math.hypot(x2 - cx, y2 - cy) || 1, ux = (x2 - cx) / L, uy = (y2 - cy) / L, bx = x2 - ux * head, by = y2 - uy * head;
+  path(g, `M${f1(x1)} ${f1(y1)}Q${f1(cx)} ${f1(cy)} ${f1(bx + ux * 3)} ${f1(by + uy * 3)}`, { stroke: color, 'stroke-width': w });
+  path(g, `M${f1(bx - uy * head * .6)} ${f1(by + ux * head * .6)}L${f1(x2)} ${f1(y2)}L${f1(bx + uy * head * .6)} ${f1(by - ux * head * .6)}Z`, { fill: color, stroke: color, 'stroke-width': 2 });
+  return g;
+}
+// a bell curve's outline, w wide and h tall, standing on y = 0 (centred)
+const bellD = (w, h, sd = .16) => 'M' + Array.from({ length: 41 }, (_, i) => { const u = i / 40; return `${f1(-w / 2 + u * w)} ${f1(-h * Math.exp(-((u - .5) ** 2) / (2 * sd * sd)))}`; }).join('L');
+function bell(p, { x, y, w, h, color = C_PAR, sw = 4, o = 1, fill = true } = {}) {
+  const g = G(p, { x, y, o });
+  if (fill) path(g, bellD(w, h) + 'Z', { fill: color, 'fill-opacity': .16, stroke: 'none' });
+  path(g, `M${-w / 2 - 12} 0H${w / 2 + 12}`, { stroke: SC.ink, 'stroke-width': 3 });
+  path(g, bellD(w, h), { stroke: color, 'stroke-width': sw });
+  return g;
+}
+// a red cross
+const redCross = (p, x, y, r = 16, o = 0) => { const g = G(p, { x, y, o }); path(g, `M${-r} ${-r}L${r} ${r}M${r} ${-r}L${-r} ${r}`, { stroke: SC.bad, 'stroke-width': 7 }); return g; };
+// a die (probability)
+function dieIcon(p, x, y, s = 60, o = 0) {
+  const g = G(p, { x, y, o });
+  mk('rect', { x: -s / 2, y: -s / 2, width: s, height: s, rx: s * .18, fill: SC.paper, stroke: SC.probability, 'stroke-width': 3 }, g);
+  [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]].forEach(([a, b]) => mk('circle', { cx: a * s * .26, cy: b * s * .26, r: s * .085, fill: SC.board }, g));
+  return g;
+}
+// a variable box: a rounded label box
+function vbox(p, label, { x, y, w = 200, h = 54, color = SC.ink, size = 24, o = 1 } = {}) {
+  const g = G(p, { x, y, o });
+  mk('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 14, fill: SC.card, stroke: color, 'stroke-width': 3 }, g);
+  T(g, label, { y: size * .36, size, fill: SC.ink, weight: 700, anchor: 'middle' });
+  return g;
+}
+// the ordinal pain ladder: four rising steps, a label above each; origin at the middle of its base
+function painLadder(p, { x, y, s = 1, o = 1, color = C_NON } = {}) {
+  const g = G(p, { x, y, s, o }), steps = [];
+  PAIN.forEach((lab, i) => {
+    const sg = G(g, { x: -150 + i * 100, y: 1 }), hh = 22 + i * 20;
+    mk('rect', { x: -46, y: -hh, width: 92, height: hh, rx: 6, fill: color, 'fill-opacity': .35 + .18 * i, stroke: color, 'stroke-width': 2.5 }, sg);
+    T(sg, lab, { y: -hh - 12, size: 19, weight: 700, anchor: 'middle', fill: SC.ink });
+    steps.push(sg);
+  });
+  return Object.assign(g, { steps });
+}
+// a lopsided (positively skewed) histogram, base on y = 0, w wide
+function skewBars(p, { x, y, w = 400, h = 130, color = C_NON, o = 1 } = {}) {
+  const g = G(p, { x, y, o }), H = [.95, .8, .55, .35, .22, .12, .06], bw = w / H.length;
+  const bars = H.map((v, i) => path(g, `M${f1(-w / 2 + i * bw)} 0V${f1(-v * h)}H${f1(-w / 2 + (i + 1) * bw)}V0Z`, { fill: color, 'fill-opacity': .75, stroke: SC.board, 'stroke-width': 2.5 }));
+  path(g, `M${-w / 2 - 12} 0H${w / 2 + 12}`, { stroke: SC.ink, 'stroke-width': 3 });
+  return Object.assign(g, { bars, H, bw, w, h });
+}
+// two survival curves (steps) on small axes
+function survival(p, { x, y, w = 140, h = 100, o = 1 } = {}) {
+  const g = G(p, { x, y, o });
+  path(g, `M${-w / 2} ${-h / 2}V${h / 2}H${w / 2}`, { stroke: SC.dim, 'stroke-width': 3 });
+  const st1 = (drops, col) => { let d = `M${-w / 2 + 2} ${-h / 2 + 6}`, yy = -h / 2 + 6; drops.forEach(([u, dy]) => { const xx = -w / 2 + u * w; d += `H${f1(xx)}V${f1(yy + dy)}`; yy += dy; }); d += `H${w / 2 - 4}`; path(g, d, { stroke: col, 'stroke-width': 3.5 }); };
+  st1([[.2, 8], [.4, 10], [.62, 8], [.85, 10]], SC.good);
+  st1([[.15, 14], [.32, 16], [.5, 14], [.7, 14]], SC.dependent);
+  return g;
+}
+// a patient file (folder) for the variable columns: a tab and a card, origin at the card's top centre
+function fileCard(p, { x, y, w = 440, h = 640, color, o = 1 } = {}) {
+  const g = G(p, { x, y, o });
+  const halo = mk('rect', { x: -w / 2 - 8, y: -8, width: w + 16, height: h + 16, rx: 26, fill: color, 'fill-opacity': .12, stroke: color, 'stroke-width': 3, 'stroke-opacity': .7 }, g); put(halo, { o: 0 });
+  path(g, `M${-w / 2 + 20} 0V-26Q${-w / 2 + 20} -38 ${-w / 2 + 32} -38H${-w / 2 + 150}Q${-w / 2 + 162} -38 ${-w / 2 + 166} -26L${-w / 2 + 174} 0Z`, { fill: SC.header, stroke: color, 'stroke-width': 3 });
+  box(g, -w / 2, 0, w, h, { fill: SC.card, stroke: color, sw: 3, rx: 20 });
+  return Object.assign(g, { halo });
+}
+// a signpost: two arrow boards on a post
+function signBoard(p, { x1, x2, y, h = 100, dir, color, lines, o = 0 }) {
+  const g = G(p, { o }), tip = dir < 0 ? x1 : x2, back = dir < 0 ? x2 : x1, nk = tip - dir * 44;
+  path(g, `M${tip} ${y}L${nk} ${y - h / 2}H${back}V${y + h / 2}H${nk}Z`, { fill: SC.card, stroke: color, 'stroke-width': 4 });
+  const cx = (nk + back) / 2;
+  T(g, lines[0], { x: cx, y: y - 8, size: 24, weight: 700, anchor: 'middle', fill: SC.ink });
+  T(g, lines[1], { x: cx, y: y + 30, size: 26, weight: 800, anchor: 'middle', fill: color });
+  return g;
+}
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- the parametric side (built in param, shown finished in nonpar) ---------- */
+function paramSide(p, tt) {
+  const L = G(p);
+  say(L, 'Parametric', 400, 150, tt.head, { size: 40, fill: C_PAR, weight: 800 });
+  const bl = G(L, { x: 400, y: 380, o: tt.par == null ? 1 : 0 }); if (tt.par != null) show(bl, tt.par, .5);
+  path(bl, bellD(520, 170) + 'Z', { fill: C_PAR, 'fill-opacity': .16, stroke: 'none' });
+  path(bl, 'M-275 0H275', { stroke: SC.ink, 'stroke-width': 3 });
+  const curve = path(bl, bellD(520, 170), { stroke: C_PAR, 'stroke-width': 5 }, tt.par == null ? {} : { d: 0 }); if (tt.par != null) draw(curve, tt.par + .2, 1.4);
+  path(bl, 'M0 0V-176', { stroke: SC.dim, 'stroke-width': 3, 'stroke-dasharray': '9 7', 'stroke-linecap': 'butt' });
+  say(L, 'normal distribution: the bell curve', 400, 422, tt.par == null ? null : tt.par + 1.6, { size: 24 });
+  // a continuous ruler: blood pressure, any value along a smooth scale
+  const ru = G(L, { o: tt.cont == null ? 1 : 0 }); if (tt.cont != null) show(ru, tt.cont, .4);
+  path(ru, 'M150 500H650', { stroke: SC.ink, 'stroke-width': 3 });
+  let tk = ''; for (let i = 0; i <= 60; i++) { const xx = 160 + i * 8; tk += `M${xx} 500V${i % 10 ? 492 : 482}`; } path(ru, tk, { stroke: SC.ink, 'stroke-width': 2 });
+  for (let i = 0; i <= 6; i++) T(ru, String(100 + 10 * i), { x: 160 + 80 * i, y: 526, size: 18, weight: 600, anchor: 'middle', fill: SC.dim });
+  const mark = G(ru, { x: 330, y: 478 }); path(mark, 'M-10 -16H10L0 0Z', { fill: C_PAR });
+  say(ru, 'continuous data: measured (blood pressure, mmHg)', 400, 562, null, { size: 22 });
+  // the assumptions
+  const a1 = labelChip(L, 'normality', { x: 250, y: 622, size: 22, color: C_PAR, o: tt.assume == null ? 1 : 0 });
+  const a2 = labelChip(L, 'homogeneity of variances', { x: 520, y: 622, size: 22, color: C_PAR, o: tt.assume == null ? 1 : 0 });
+  const sim = G(L, { o: tt.assume == null ? 1 : 0 });
+  bell(sim, { x: 320, y: 716, w: 170, h: 50, color: SC.series[1], sw: 3 }); bell(sim, { x: 480, y: 716, w: 170, h: 50, color: SC.series[2], sw: 3 });
+  say(sim, 'similar spread', 400, 748, null, { size: 20, fill: SC.dim, weight: 600 });
+  if (tt.assume != null) { show(a1, tt.assume + 2.3, .4); show(a2, tt.assume + 3.6, .4); show(sim, tt.assume + 5.6, .5); }
+  const ex = [['t-test', 230], ['ANOVA', 365], ['linear regression', 560]].map(([s, x]) => labelChip(L, s, { x, y: 812, size: 22, color: SC.cream, o: tt.ex == null ? 1 : 0 }));
+  if (tt.ex != null) [1.9, 2.9, 3.9].forEach((d, i) => show(ex[i], tt.ex + d, .4));
+  return Object.assign(L, { mark });
+}
+function nonparSide(p, tt) {
+  const Rg = G(p);
+  const hd = say(Rg, 'Non-parametric', 1200, 150, null, { size: 40, fill: C_NON, weight: 800 });
+  const sb = skewBars(Rg, { x: 1200, y: 400, w: 400, h: 130, o: tt.non == null ? 1 : 0 }); if (tt.non != null) show(sb, tt.non + .3, .4);
+  const nb = G(Rg, { o: tt.non == null ? 1 : 0 }); if (tt.non != null) show(nb, tt.non + 1.6, .4);
+  bell(nb, { x: 1478, y: 262, w: 100, h: 40, color: SC.dim, sw: 3, fill: false }); redCross(nb, 1478, 245, 18, 1);
+  say(Rg, 'no assumed distribution', 1200, 442, tt.non == null ? null : tt.non + 2.2, { size: 24 });
+  const lad = painLadder(Rg, { x: 1200, y: 590, o: tt.use == null ? 1 : 0 }); if (tt.use != null) show(lad, tt.use + 3.4, .4);
+  say(Rg, 'non-normal or ordinal data (pain score)', 1200, 628, tt.use == null ? null : tt.use + 1.4, { size: 22 });
+  const sm = G(Rg, { o: tt.small == null ? 1 : 0 }); if (tt.small != null) show(sm, tt.small + .3, .4);
+  path(sm, 'M1030 704H1370', { stroke: SC.ink, 'stroke-width': 3 });
+  const sx = v => 1040 + (v - 1) / 8 * 320;
+  SMALL.forEach(v => mk('circle', { cx: f1(sx(v)), cy: 694, r: 8, fill: SC.data, stroke: SC.board, 'stroke-width': 2 }, sm));
+  say(sm, `a small sample: n = ${SMALL.length}`, 1200, 742, null, { size: 22, fill: SC.dim, weight: 600 });
+  const ex = [['chi-square', 1085], ['Mann–Whitney U', 1305]].map(([s, x]) => labelChip(Rg, s, { x, y: 812, size: 22, color: SC.cream, o: tt.ex == null ? 1 : 0 }));
+  if (tt.ex != null) [1.4, 3.3].forEach((d, i) => show(ex[i], tt.ex + d, .4));
+  return Object.assign(Rg, { hd, sb, lad });
+}
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A ward, then the statistics map', (m, D) => {
+  const p = panel(0), tW = m('ward'), tM = m('map'), tT = m('two'), tX = tT + 4.84;
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const room = G(W, { o: 0 }); show(room, .1, .4); hide(room, tM + .9, .6);
+  const wd = ward(room, { x: 800, y: 450, beds: 3, windows: 2 });
+  const ttl = G(room, { o: 0 }); show(ttl, .5, .6); hide(ttl, tM - .6, .4);
+  box(ttl, 540, 108, 520, 150, { sw: 3 });
+  T(ttl, 'BIOSTATISTICS · CHAPTER 1 · LESSON 2', { x: 800, y: 152, size: 18, fill: SC.dim, weight: 700, anchor: 'middle' });
+  T(ttl, 'Types of Statistics', { x: 800, y: 218, size: 50, weight: 800, anchor: 'middle', fill: SC.ink });
+  const doc = personToken(room, { x: 553, y: 671, h: 130, prop: 'clipboard', o: 0 }); show(doc, tW + .3, .5);
+  const bub = G(room, { x: 553, y: 548, o: 0 }); show(bub, tW + 2.6, .4);
+  path(bub, 'M-34 -28H34Q42 -28 42 -20V14Q42 22 34 22H14L26 40L-2 22H-34Q-42 22 -42 14V-20Q-42 -28 -34 -28Z', { fill: SC.card, stroke: SC.sample, 'stroke-width': 3 });
+  T(bub, '?', { y: 12, size: 40, weight: 800, anchor: 'middle', fill: SC.sample });
+  const rings = [0, 1, 2].map(i => { const [cx, cy] = wd.chart(i); const r = mk('circle', { cx: f1(cx), cy: f1(cy), r: 34, fill: 'none', stroke: SC.sample, 'stroke-width': 4 }, room); put(r, { o: 0 }); return r; });
+  cam.to({ x: 592, y: 697, z: 3.2 }, tM - .2, 1.3);
+  const map = statsMap(p, { x: 800, y: 420, o: 0 }); show(map, tM + .7, .5);
+  const c1 = labelChip(p, 'by assumptions: parametric or non-parametric', { x: 520, y: 800, size: 22, color: C_PAR, o: 0 }); show(c1, tX + 4.3, .4);
+  const c2 = labelChip(p, 'by variables: one, two or more', { x: 1150, y: 800, size: 22, color: C_MUL, o: 0 }); show(c2, tX + 6.4, .4);
+  clockRun(t => {
+    wd.fill(ramp(t, .2, 2.4));
+    rings.forEach((r, i) => setO(r, hold(t, tW + .8 + .25 * i, tM + .4)));
+    map.build(.2 * ramp(t, tM + .9, tM + 2.4));
+    map.show(['descriptive', 'inferential'], ramp(t, 11.4, 12.4));
+    map.show(['tables', 'graphs', 'numbers'], ramp(t, tT + .4, tT + 1.6));
+    map.show(['sample', 'population', 'probability'], ramp(t, tT + 2.8, tT + 4));
+    map.glow('desc', hold(t, tT, tT + 2.6));
+    map.glow('inf', hold(t, tT + 2.4, tX + .6));
+  }, D);
+}],
+
+/* ---------- desc ---------- */
+['desc', 'Descriptive: the data at hand', (m, D) => {
+  const p = panel(0), tDo = m('do'), tMe = m('mean'), tSm = m('smoke'), tTa = m('tables'), tSt = m('stay');
+  say(p, 'Descriptive statistics', 800, 70, .2, { size: 40, fill: SC.descriptive, weight: 800 });
+  const DO = ['collect', 'organize', 'summarize', 'present'], DT = [1.9, 2.7, 3.6, 4.6].map(v => tDo + v);
+  DO.forEach((w, i) => {
+    show(labelChip(p, w, { x: 410 + 260 * i, y: 140, size: 22, color: SC.descriptive, o: 0 }), DT[i], .35);
+    if (i) show(T(p, '→', { x: 280 + 260 * i, y: 149, size: 26, weight: 700, anchor: 'middle', fill: SC.dim, o: 0 }), DT[i], .35);
+  });
+  say(p, 'describes the main features of the data at hand', 800, 200, 12.9, { size: 22, fill: SC.dim, weight: 600 });
+  // twenty patients and their ages
+  const fld = personField(p, { x: 330, y: 400, layout: 'grid', n: WARD.length, cols: 5, w: 440, h: 340, size: 52, color: SC.data, core: 0 });
+  const ages = WARD.map((a, i) => { const [x, y] = fld.pt(i); return T(p, String(a), { x: r1(x), y: r1(y + 46), size: 19, fill: SC.dim, weight: 700, anchor: 'middle', o: 0 }); });
+  say(p, `${SMOKERS.length} of ${WARD.length} smoke`, 330, 634, tSm + 1.2, { size: 28 });
+  say(p, `${SMOKERS.length} ÷ ${WARD.length} = ${sFmt(PCT_SMOKE)} % smokers`, 330, 676, tSm + 2.6, { size: 28, fill: SC.outlier, weight: 800 });
+  // the ages on a dot plot, the mean under them
+  say(p, `Ages of the ${WARD.length} patients (years)`, 660, 330, 2.6, { size: 22, anchor: 'start', fill: SC.dim });
+  const dp = dotPlot(p, { x: 1060, y: 430, values: WARD, min: 30, max: 70, step: 10, w: 820, r: 9 });
+  // tables, graphs and charts
+  [['table', 'table'], ['bar', 'graph'], ['pie', 'chart']].forEach(([k, lab], i) => {
+    const g = G(p, { o: 0 }); show(g, tTa + .6 + .8 * i, .4);
+    graphIcon(g, k, { x: 840 + 220 * i, y: 645, w: 170, h: 110 });
+    T(g, lab, { x: 840 + 220 * i, y: 730, size: 22, anchor: 'middle', fill: SC.ink, weight: 700 });
+  });
+  // the wall: the conclusions stay with these patients
+  const wall = G(p, { o: 0 }); show(wall, tSt + .3, .5);
+  box(wall, 95, 232, 1410, 540, { fill: 'none', stroke: SC.cream, sw: 4, rx: 30, dash: '16 12' });
+  const ar = G(p, { x: 1330, y: 330, o: 0 }); arrowShape(ar, -140, 0, 0, 0, { color: SC.sample, w: 6, head: 22 });
+  const cr = redCross(p, 1505, 330, 18);
+  say(p, `no generalizing beyond these ${WARD.length} patients`, 800, 832, tSt + 1, { size: 32, weight: 800 });
+  clockRun(t => {
+    fld.grow(ramp(t, .3, 2.6));
+    ages.forEach((e, i) => setO(e, ramp(t, .5 + i * .1, .9 + i * .1)));
+    fld.mark(SMOKERS, SC.outlier, ramp(t, tSm + .4, tSm + 1.6));
+    dp.drop(ramp(t, 3, 6)).mean(ramp(t, tMe + .3, tMe + 1)).tint(SMOKERS, SC.outlier, ramp(t, tSm + .4, tSm + 1.6));
+    const [ax, ao] = keyAt(t, [[tSt + 1.4, 1330, 0], [tSt + 1.7, 1330, 1], [tSt + 2.4, 1500, 1], [tSt + 3.1, 1400, 1], [tSt + 3.8, 1498, 1], [tSt + 4.5, 1420, 1]]);
+    pose(ar, ax, 330, ao);
+    setO(cr, Math.max(bump(t, tSt + 2.25, tSt + 3.1), bump(t, tSt + 3.65, tSt + 4.5)));
+  }, D);
+}],
+
+/* ---------- infer ---------- */
+['infer', 'Inferential: from a sample to the population', (m, D) => {
+  const p = panel(0), tSa = m('sample'), tDr = m('draw'), tTh = m('three'), tPr = m('prob'), tE = [m('ex1'), m('ex2'), m('ex3')];
+  say(p, 'Inferential statistics', 800, 70, .2, { size: 40, fill: SC.inferential, weight: 800 });
+  const town = personField(p, { x: 420, y: 380, n: TOWN, w: 620, h: 380, size: 20, core: 0, label: 'the whole town: the population' });
+  const q = say(p, 'how common is hypertension here?', 420, 618, 3.6, { size: 24, fill: SC.dim }); hide(q, tTh - .4, .4);
+  say(p, `a sample of ${TOWN_N} adults`, 1130, 214, tSa + 2.6, { size: 24, fill: SC.sample });
+  say(p, `${TOWN_HT} of ${TOWN_N} have high blood pressure`, 1130, 528, tSa + 3, { size: 24 });
+  say(p, `= ${sFmt(P_HT * 100)} %`, 1130, 570, tSa + 3.5, { size: 30, fill: SC.outlier, weight: 800 });
+  // the conclusion goes back to the population
+  const arc = curveArrow(p, [995, 300], [868, 170], [742, 300], { color: SC.sample, w: 5, head: 20, o: 0 }); show(arc, tDr + .3, .6);
+  say(p, 'conclusion about the population', 868, 158, tDr + 1.4, { size: 22, fill: SC.sample });
+  const dc = dieIcon(p, 868, 360, 60); show(dc, tPr + .3, .4);
+  say(p, 'probability', 868, 432, tPr + .6, { size: 26, fill: SC.probability, weight: 800 });
+  say(p, 'a sample is a', 868, 464, tPr + 3.2, { size: 20, fill: SC.dim, weight: 600 });
+  say(p, 'chance picture', 868, 490, tPr + 3.2, { size: 20, fill: SC.dim, weight: 600 });
+  // the three things it involves
+  const X3 = [290, 800, 1310], P3 = G(p); hide(P3, tE[0] - .5, .4);
+  const pan = X3.map((x, i) => { const g = G(P3, { o: 0 }); box(g, x - 230, 665, 460, 190, { sw: 3, stroke: SC.inferential }); return g; });
+  [2.0, 3.1, 5.0].forEach((d, i) => show(pan[i], tTh + d, .4));
+  T(pan[0], 'estimation', { x: 290, y: 704, size: 26, weight: 800, anchor: 'middle', fill: SC.inferential });
+  const rx = v => 290 - 180 + 3.6 * v;
+  path(pan[0], 'M110 806H470', { stroke: SC.ink, 'stroke-width': 3 });
+  path(pan[0], Array.from({ length: 11 }, (_, i) => `M${rx(10 * i)} 806V${i % 5 ? 798 : 792}`).join(''), { stroke: SC.ink, 'stroke-width': 2 });
+  [0, 50, 100].forEach(v => T(pan[0], v + ' %', { x: rx(v), y: 834, size: 17, weight: 600, anchor: 'middle', fill: SC.dim }));
+  path(pan[0], `M${f1(rx(CI[0]))} 794V782H${f1(rx(CI[1]))}V794`, { stroke: SC.sample, 'stroke-width': 4 });
+  mk('circle', { cx: f1(rx(P_HT * 100)), cy: 806, r: 7, fill: SC.outlier }, pan[0]);
+  T(pan[0], `about ${CI[0]} % to ${CI[1]} %`, { x: r1(rx((CI[0] + CI[1]) / 2)), y: 766, size: 20, weight: 800, anchor: 'middle', fill: SC.sample });
+  T(pan[1], 'hypothesis testing', { x: 800, y: 704, size: 26, weight: 800, anchor: 'middle', fill: SC.inferential });
+  box(pan[1], 700, 752, 70, 72, { fill: SC.dependent, stroke: 'none', rx: 4 }); box(pan[1], 830, 772, 70, 52, { fill: SC.independent, stroke: 'none', rx: 4 });
+  path(pan[1], 'M680 824H920', { stroke: SC.ink, 'stroke-width': 3 });
+  T(pan[1], 'new', { x: 735, y: 846, size: 17, weight: 700, anchor: 'middle', fill: SC.dim }); T(pan[1], 'standard', { x: 865, y: 846, size: 17, weight: 700, anchor: 'middle', fill: SC.dim });
+  T(pan[1], '?', { x: 800, y: 790, size: 36, weight: 800, anchor: 'middle', fill: SC.sample });
+  T(pan[2], 'strength of evidence', { x: 1310, y: 704, size: 26, weight: 800, anchor: 'middle', fill: SC.inferential });
+  statIcon(pan[2], 'gauge', { x: 1310, y: 790, size: 100, color: SC.good });
+  // three examples
+  const EX = [['Is a new drug more', 'effective than the', 'standard treatment?'], ['Prevalence of', 'hypertension in the', 'whole town?'], ['Survival difference', 'between two groups:', 'significant?']];
+  EX.forEach((lines, i) => {
+    const x = X3[i], g = G(p, { o: 0 }); show(g, tE[i] + .2, .4);
+    box(g, x - 230, 665, 460, 190, { sw: 3, stroke: SC.sample });
+    mk('circle', { cx: x - 200, cy: 695, r: 18, fill: SC.sample }, g);
+    T(g, String(i + 1), { x: x - 200, y: 703, size: 22, weight: 800, anchor: 'middle', fill: SC.board });
+    lines.forEach((s, j) => T(g, s, { x: x - 70, y: 728 + j * 34, size: 22, weight: j === 2 ? 800 : 600, anchor: 'start', fill: j === 2 ? SC.sample : SC.ink }));
+    if (i === 0) { statIcon(g, 'pill', { x: x - 165, y: 745, size: 46, color: SC.dependent }); statIcon(g, 'pill', { x: x - 115, y: 800, size: 46, color: SC.independent }); }
+    if (i === 1) { const f = personField(g, { x: x - 140, y: 775, n: 30, w: 110, h: 90, size: 12 }); f.mark([1, 4, 9, 13, 20, 26], SC.outlier, 1); }
+    if (i === 2) survival(g, { x: x - 140, y: 775, w: 120, h: 90 });
+  });
+  clockRun(t => {
+    town.grow(ramp(t, .2, 2.6)).outline(ramp(t, 1.6, 2.4));
+    town.mark(SAMPLE, SC.sample, ramp(t, tSa + .1, tSa + .6));
+    town.mark(HT, SC.outlier, ramp(t, tSa + 2.8, tSa + 3.5));
+    town.sampleTo(SAMPLE, [1130, 360], ramp(t, tSa + .3, tSa + 2.7), 10);
+  }, D);
+}],
+
+/* ---------- compare ---------- */
+['compare', 'Side by side', (m, D) => {
+  const p = panel(0), tD = m('d'), tI = m('i'), tU = m('unc');
+  statIcon(p, 'magnifier', { x: 470, y: 64, size: 50, color: SC.cream });
+  say(p, 'Descriptive vs inferential', 800, 78, .2, { size: 36, weight: 800 });
+  const col = (x, title, color, t0) => {
+    const g = G(p, { o: 0 }); show(g, t0, .5);
+    box(g, x - 340, 140, 680, 470, { stroke: color, sw: 3 });
+    box(g, x - 340, 140, 680, 64, { fill: color, fo: .25, stroke: color, sw: 3 });
+    T(g, title, { x, y: 183, size: 32, weight: 800, anchor: 'middle', fill: color });
+  };
+  col(430, 'Descriptive', SC.descriptive, .4); col(1170, 'Inferential', SC.inferential, .7);
+  const bullet = (x, y, lines, t0, color = SC.ink) => {
+    const g = G(p, { o: 0 }); show(g, t0, .4);
+    mk('circle', { cx: x, cy: y - 8, r: 6, fill: color }, g);
+    lines.forEach((s, j) => T(g, s, { x: x + 20, y: y + j * 32, size: 25, weight: 600, anchor: 'start', fill: SC.ink }));
+  };
+  bullet(120, 262, ['summarizes and presents the data you have'], tD + .3, SC.descriptive);
+  bullet(120, 340, ['describes the sample'], 6.3, SC.descriptive);
+  bullet(120, 418, ['tables, graphs, summary measures'], 8.6, SC.descriptive);
+  say(p, `e.g. mean age ${sFmt(MEAN_AGE)} years, ${sFmt(PCT_SMOKE)} % smokers`, 140, 496, 10.6, { size: 22, anchor: 'start', fill: SC.dim, weight: 600 });
+  bullet(860, 262, ['draws conclusions about a population', 'from a sample'], tI + .3, SC.inferential);
+  bullet(860, 372, ['tests hypotheses'], 17.9, SC.inferential);
+  bullet(860, 450, ['estimates parameters'], 19.2, SC.inferential);
+  say(p, '(a parameter: a number for the population)', 880, 488, 19.8, { size: 20, anchor: 'start', fill: SC.dim, weight: 600 });
+  bullet(860, 560, ['gives measures of uncertainty'], tU + .3, SC.inferential);
+  // the two names, glossed
+  const n1 = labelChip(p, 'confidence interval', { x: 560, y: 690, size: 24, color: SC.inferential, o: 0 }); show(n1, tU + 3.6, .4);
+  const n2 = labelChip(p, 'p value', { x: 1040, y: 690, size: 24, color: SC.inferential, o: 0 }); show(n2, tU + 5.2, .4);
+  say(p, 'names only, for now', 800, 636, 26.3, { size: 20, fill: SC.dim, weight: 600 });
+  const g1 = G(p, { o: 0 }); show(g1, 28.6, .4);
+  path(g1, 'M440 772H680', { stroke: SC.ink, 'stroke-width': 3 });
+  path(g1, 'M510 760V748H610V760', { stroke: SC.sample, 'stroke-width': 4 });
+  mk('circle', { cx: 560, cy: 772, r: 7, fill: SC.outlier }, g1);
+  T(g1, 'a range of plausible values', { x: 560, y: 820, size: 22, weight: 700, anchor: 'middle', fill: SC.ink });
+  const g2 = G(p, { o: 0 }); show(g2, 31.4, .4);
+  statIcon(g2, 'gauge', { x: 1040, y: 765, size: 70, color: SC.good });
+  T(g2, 'how strong the evidence is', { x: 1040, y: 820, size: 22, weight: 700, anchor: 'middle', fill: SC.ink });
+  say(p, 'we meet them properly later', 800, 866, 35.1, { size: 20, fill: SC.dim, weight: 600 });
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  say(p, 'a study of 200 patients', 320, 150, null, { size: 30, weight: 800 });
+  personField(p, { x: 320, y: 410, layout: 'grid', n: 200, cols: 20, w: 520, h: 330, size: 22, color: SC.data });
+  readout(p, { x: 320, y: 650, label: 'reported: ', value: 'the mean age', size: 28, color: SC.mean });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-desc', prompt: ['A study reports the mean age of its 200 patients. Which type of statistics is that?'],
+  build: choice([['descriptive'], ['inferential'], ['parametric']], 0,
+    'Right. The mean age summarizes the data the study has: those 200 patients. That is descriptive statistics.',
+    [null, 'Inferential statistics draws a conclusion about a wider population. Here we only describe the 200 patients we have.',
+      'Parametric is about a test’s assumptions (a bell curve), not a way of summarizing the data at hand.']),
+}], done) }],
+
+/* ---------- param ---------- */
+['param', 'Parametric tests', (m, D) => {
+  const p = panel(0), tPar = m('par'), tC = m('cont'), tA = m('assume'), tX = m('ex');
+  say(p, 'A second split: the tests we use', 800, 62, .2, { size: 30, fill: SC.dim, weight: 700 });
+  path(p, 'M800 110V860', { stroke: SC.rule, 'stroke-width': 3 });
+  const L = paramSide(p, { head: 2.2, par: tPar + .2, cont: tC + .1, assume: tA, ex: tX });
+  const Rg = G(p, { o: 0 }); tw(Rg, { o: .35 }, 3.4, .5);
+  say(Rg, 'Non-parametric', 1200, 150, null, { size: 40, fill: C_NON, weight: 800 });
+  clockRun(t => { pose(L.mark, 400 + 150 * Math.sin((t - tC) * 1.3) * ramp(t, tC, tC + 1), 478, 1); }, D);
+}],
+
+/* ---------- nonpar ---------- */
+['nonpar', 'Non-parametric tests', (m, D) => {
+  const p = panel(0), tN = m('non'), tU = m('use'), tS = m('small'), tX = m('ex'), tR = m('rule'), tR2 = 22.433;
+  say(p, 'A second split: the tests we use', 800, 62, null, { size: 30, fill: SC.dim, weight: 700 });
+  const div = path(p, 'M800 110V860', { stroke: SC.rule, 'stroke-width': 3 });
+  const L = paramSide(p, {}), Rg = nonparSide(p, { non: tN, use: tU, small: tS, ex: tX });
+  const b1 = signBoard(p, { x1: 300, x2: 790, y: 390, dir: -1, color: C_PAR, lines: ['bell curve, measured values', 'think parametric'] });
+  const b2 = signBoard(p, { x1: 810, x2: 1300, y: 530, dir: 1, color: C_NON, lines: ['skewed, ranked or small', 'think non-parametric'] });
+  const post = G(p, { o: 0 }); box(post, 788, 320, 24, 500, { fill: SC.wood, stroke: '#5e452e', sw: 3, rx: 6 });
+  show(post, tR + .2, .4); show(b1, tR + .6, .4); show(b2, tR2 + .2, .4);
+  clockRun(t => {
+    const dk = ramp(t, tR, tR + .7);
+    setO(L, 1 - dk); setO(Rg, 1 - dk); setO(div, 1 - dk);
+    Rg.lad.steps.forEach((sg, i) => setO(sg, ramp(t, tU + 3.4 + .35 * i, tU + 3.7 + .35 * i)));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  say(p, 'pain scores, a small sample', 320, 150, null, { size: 30, weight: 800 });
+  painLadder(p, { x: 320, y: 360, color: C_NON });
+  const g = G(p);
+  path(g, 'M150 520H490', { stroke: SC.ink, 'stroke-width': 3 });
+  SMALL.forEach(v => mk('circle', { cx: f1(160 + (v - 1) / 8 * 320), cy: 510, r: 8, fill: SC.data, stroke: SC.board, 'stroke-width': 2 }, g));
+  say(p, `n = ${SMALL.length}, clearly not normal`, 320, 570, null, { size: 24, fill: SC.dim, weight: 600 });
+  bell(p, { x: 320, y: 700, w: 160, h: 60, color: SC.dim, sw: 3, fill: false }); redCross(p, 320, 676, 22, 1);
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-nonpar', prompt: ['A small sample of patients rates its pain from none to severe, and the data are clearly not normal. Which kind of test fits best?'],
+  build: choice([['parametric'], ['non-parametric'], ['descriptive']], 1,
+    'Right. Ranked (ordinal) data, a small sample and no bell curve: a non-parametric test, such as Mann–Whitney U.',
+    ['A parametric test assumes a distribution, usually normal, for continuous data. These ranked scores are not normal.', null,
+      'Descriptive statistics summarizes data; it is not a kind of test. The question asks which test fits.']),
+}], done) }],
+
+/* ---------- multi ---------- */
+['multi', 'Count the variables', (m, D) => {
+  const p = panel(0), tO = m('one'), tT = m('two'), tM = m('many'), tC = m('count');
+  say(p, 'Count the variables', 800, 70, .2, { size: 36, weight: 800 });
+  const X3 = [290, 800, 1310], COLS = [C_UNI, C_BI, C_MUL], T0 = [tO + .2, tT + .1, tM + .1];
+  const cards = X3.map((x, i) => { const c = fileCard(p, { x, y: 170, h: 650, color: COLS[i], o: 0 }); show(c, T0[i], .5); return c; });
+  const head = (i, a, b) => { say(p, a, X3[i], 228, T0[i] + .3, { size: 32, fill: COLS[i], weight: 800 }); say(p, b, X3[i], 262, T0[i] + .6, { size: 22, fill: SC.dim, weight: 600 }); };
+  head(0, 'Univariate', 'one variable'); head(1, 'Bivariate', 'two variables'); head(2, 'Multivariate', 'more than two');
+  // univariate: age alone, its distribution and mean
+  const u = G(p, { o: 0 }); show(u, tO + 2.6, .4);
+  vbox(u, 'age', { x: 290, y: 330, color: C_UNI });
+  const dpu = dotPlot(p, { x: 290, y: 470, values: WARD, min: 30, max: 70, step: 20, w: 340, r: 4.5 });
+  say(p, 'distribution and', 290, 610, 6.0, { size: 22 }); say(p, 'central tendency', 290, 640, 6.0, { size: 22 });
+  say(p, 'e.g. mean age of patients', 290, 730, 9.4, { size: 22, fill: C_UNI });
+  // bivariate: exposure → outcome
+  const b = G(p, { o: 0 }); show(b, tT + 1.2, .4);
+  vbox(b, 'smoking', { x: 800, y: 330, color: SC.independent });
+  T(b, 'exposure', { x: 800, y: 384, size: 19, weight: 700, anchor: 'middle', fill: SC.independent });
+  const ba = arrowShape(b, 800, 398, 800, 448, { color: SC.ink, w: 4, head: 16 });
+  vbox(b, 'lung cancer', { x: 800, y: 480, color: SC.dependent });
+  T(b, 'outcome', { x: 800, y: 534, size: 19, weight: 700, anchor: 'middle', fill: SC.dependent });
+  void ba;
+  say(p, 'an association between', 800, 610, 16.6, { size: 22 }); say(p, 'an exposure and an outcome', 800, 640, 16.6, { size: 22 });
+  say(p, 'e.g. smoking and lung cancer', 800, 730, 20.5, { size: 22, fill: C_BI });
+  // multivariate: many → one outcome
+  const mu = G(p, { o: 0 }); show(mu, tM + 1.2, .4);
+  const MV = [['smoking', 1190, 330], ['age', 1430, 330], ['sex', 1190, 540], ['BMI', 1430, 540]];
+  MV.forEach(([s, x, y]) => { vbox(mu, s, { x, y, w: 160, h: 48, color: SC.independent, size: 22 }); const up = y < 435; arrowShape(mu, x + (x < 1310 ? 20 : -20), y + (up ? 26 : -26), 1310 + (x < 1310 ? -55 : 55), up ? 404 : 466, { color: SC.dim, w: 3, head: 13 }); });
+  vbox(mu, 'lung cancer', { x: 1310, y: 435, color: SC.dependent });
+  say(p, 'adjusts for confounders,', 1310, 610, 28.2, { size: 22 }); say(p, 'finds independent predictors', 1310, 640, 29.5, { size: 22 });
+  say(p, 'e.g. multiple regression', 1310, 730, 32.3, { size: 22, fill: C_MUL });
+  // the counts
+  const BD = ['1', '2', '3+'].map((s, i) => { const g = G(p, { x: X3[i], y: 790, o: 0 }); show(g, tC + 1.6 + .9 * i, .35); mk('circle', { r: 30, fill: COLS[i] }, g); T(g, s, { y: 11, size: 30, weight: 800, anchor: 'middle', fill: SC.board }); return g; });
+  void BD;
+  clockRun(t => {
+    dpu.drop(ramp(t, tO + 3, tO + 5)).mean(ramp(t, 9.4, 10));
+    setO(cards[0].halo, hold(t, tO + .4, tT));
+    setO(cards[1].halo, hold(t, tT + .2, tM));
+    setO(cards[2].halo, hold(t, tM + .2, tC));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'Summary on the map', (m, D) => {
+  const p = panel(0), t1 = m('w1'), t2 = m('w2'), t3 = m('w3');
+  const map = statsMap(p, { x: 800, y: 300, s: .78 });
+  // the inferential tests
+  const k2 = G(p, { o: 0 }); show(k2, t2 + .2, .5);
+  const [ix, iy] = map.pt('inferential', 'b');
+  path(k2, `M${f1(ix)} ${f1(iy + 4)}V566`, { stroke: SC.inferential, 'stroke-width': 3, 'stroke-dasharray': '8 6', 'stroke-linecap': 'butt' });
+  box(k2, 300, 568, 1000, 120, { stroke: SC.inferential, sw: 3 });
+  T(k2, 'tests:', { x: 330, y: 638, size: 24, weight: 800, anchor: 'start', fill: SC.inferential });
+  const ka = G(k2); T(ka, 'parametric', { x: 590, y: 616, size: 28, weight: 800, anchor: 'middle', fill: C_PAR }); T(ka, 'assumes a distribution (normal)', { x: 590, y: 656, size: 21, weight: 600, anchor: 'middle', fill: SC.ink });
+  const kb = G(k2, { o: 0 }); show(kb, 14.7, .4); T(kb, 'non-parametric', { x: 1040, y: 616, size: 28, weight: 800, anchor: 'middle', fill: C_NON }); T(kb, 'ordinal, non-normal or small', { x: 1040, y: 656, size: 21, weight: 600, anchor: 'middle', fill: SC.ink });
+  // count the variables
+  const k3 = G(p, { o: 0 }); show(k3, t3 + .2, .5);
+  box(k3, 300, 712, 1000, 110, { stroke: SC.cardEdge, sw: 3 });
+  T(k3, 'variables:', { x: 330, y: 776, size: 24, weight: 800, anchor: 'start', fill: SC.dim });
+  [['1', 'univariate', C_UNI, 610], ['2', 'bivariate', C_BI, 870], ['3+', 'multivariate', C_MUL, 1140]].forEach(([n, s, c, x], i) => {
+    const g = G(k3, { o: 0 }); show(g, t3 + 2.4 + .9 * i, .35);
+    mk('circle', { cx: x - 90, cy: 767, r: 24, fill: c }, g); T(g, n, { x: x - 90, y: 776, size: 24, weight: 800, anchor: 'middle', fill: SC.board });
+    T(g, s, { x: x - 56, y: 776, size: 26, weight: 800, anchor: 'start', fill: c });
+  });
+  say(p, 'different questions, different tools', 800, 870, 25.3, { size: 24, fill: SC.dim, weight: 700 });
+  clockRun(t => {
+    map.glow('desc', hold(t, 2, 5.2) + .5 * ramp(t, 25.2, 26));
+    map.glow('inf', hold(t, 5, t2 + 10.6) + .5 * ramp(t, 25.2, 26));
+    map.focus(['inferential', 'sample', 'population', 'probability'], hold(t, t2, t3, .5));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720, { stroke: SC.cardEdge, sw: 3, rx: 22 });
+  const cap = (g, s, c = SC.ink) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, anchor: 'middle', fill: c });
+  at('type', g => {
+    frame(g);
+    statIcon(g, 'bed', { x: 1130, y: 250, size: 130, color: SC.blanket });
+    T(g, `these ${WARD.length} patients`, { x: 1130, y: 360, size: 22, weight: 700, anchor: 'middle', fill: SC.descriptive });
+    const f = personField(g, { x: 1410, y: 260, n: 60, w: 200, h: 150, size: 16 }); f.mark(SAMPLE.filter(i => i < 60).slice(0, 14), SC.sample, 1);
+    T(g, 'a town, from', { x: 1410, y: 360, size: 22, weight: 700, anchor: 'middle', fill: SC.inferential });
+    T(g, `a sample of ${TOWN_N}`, { x: 1410, y: 390, size: 22, weight: 700, anchor: 'middle', fill: SC.inferential });
+    T(g, 'describe the data we have?', { x: 1270, y: 520, size: 24, weight: 700, anchor: 'middle', fill: SC.descriptive });
+    T(g, 'or conclude about a population?', { x: 1270, y: 570, size: 24, weight: 700, anchor: 'middle', fill: SC.inferential });
+    cap(g, 'which one reaches beyond its data?', SC.dim);
+  });
+  at('grid', g => {
+    frame(g);
+    box(g, 1040, 170, 460, 200, { stroke: SC.descriptive, sw: 3 });
+    T(g, 'Descriptive', { x: 1270, y: 230, size: 32, weight: 800, anchor: 'middle', fill: SC.descriptive });
+    T(g, 'the data we have:', { x: 1270, y: 280, size: 22, weight: 600, anchor: 'middle', fill: SC.ink });
+    T(g, 'summarize, present', { x: 1270, y: 316, size: 22, weight: 600, anchor: 'middle', fill: SC.ink });
+    box(g, 1040, 420, 460, 200, { stroke: SC.inferential, sw: 3 });
+    T(g, 'Inferential', { x: 1270, y: 480, size: 32, weight: 800, anchor: 'middle', fill: SC.inferential });
+    T(g, 'sample → population:', { x: 1270, y: 530, size: 22, weight: 600, anchor: 'middle', fill: SC.ink });
+    T(g, 'estimate, test a claim', { x: 1270, y: 566, size: 22, weight: 600, anchor: 'middle', fill: SC.ink });
+    cap(g, 'describe or infer?');
+  });
+  at('gen', g => {
+    frame(g);
+    personField(g, { x: 1240, y: 380, layout: 'grid', n: 20, cols: 5, w: 300, h: 280, size: 40, color: SC.data });
+    box(g, 1060, 210, 380, 340, { fill: 'none', stroke: SC.cream, sw: 4, rx: 26, dash: '14 10' });
+    arrowShape(g, 1360, 380, 1432, 380, { color: SC.sample, w: 6, head: 20 });
+    redCross(g, 1440, 380, 16, 1);
+    cap(g, 'which kind stays inside its data?', SC.dim);
+  });
+  at('par', g => {
+    frame(g);
+    bell(g, { x: 1270, y: 420, w: 460, h: 200, color: C_PAR, sw: 5 });
+    T(g, 'normal distribution', { x: 1270, y: 470, size: 24, weight: 700, anchor: 'middle', fill: SC.ink });
+    T(g, 'continuous data', { x: 1270, y: 560, size: 24, weight: 700, anchor: 'middle', fill: C_PAR });
+    cap(g, 'which test assumes this?', SC.dim);
+  });
+  at('grid2', g => {
+    frame(g);
+    T(g, 'parametric', { x: 1130, y: 190, size: 26, weight: 800, anchor: 'middle', fill: C_PAR });
+    bell(g, { x: 1130, y: 380, w: 220, h: 130, color: C_PAR, sw: 4 });
+    T(g, 'normal, measured', { x: 1130, y: 420, size: 20, weight: 600, anchor: 'middle', fill: SC.ink });
+    T(g, 'non-parametric', { x: 1410, y: 190, size: 26, weight: 800, anchor: 'middle', fill: C_NON });
+    skewBars(g, { x: 1410, y: 380, w: 220, h: 130 });
+    T(g, 'skewed, ranked, small', { x: 1410, y: 420, size: 20, weight: 600, anchor: 'middle', fill: SC.ink });
+    painLadder(g, { x: 1410, y: 560, s: .62 });
+    T(g, 'pain score: ordinal', { x: 1410, y: 600, size: 20, weight: 600, anchor: 'middle', fill: SC.ink });
+    cap(g, 'which kind of test?');
+  });
+  at('var', g => {
+    frame(g);
+    vbox(g, 'smoking', { x: 1270, y: 260, w: 240, color: SC.independent });
+    arrowShape(g, 1270, 296, 1270, 386, { color: SC.ink, w: 4, head: 18 });
+    vbox(g, 'lung cancer', { x: 1270, y: 420, w: 240, color: SC.dependent });
+    cap(g, 'how many variables?');
+  });
+  at('multi', g => {
+    frame(g);
+    [['smoking', 1130, 230], ['age', 1410, 230], ['sex', 1130, 530], ['BMI', 1410, 530]].forEach(([s, x, y]) => { vbox(g, s, { x, y, w: 180, color: SC.independent }); const up = y < 380; arrowShape(g, x + (x < 1270 ? 30 : -30), y + (up ? 28 : -28), 1270 + (x < 1270 ? -70 : 70), up ? 350 : 410, { color: SC.dim, w: 3, head: 14 }); });
+    vbox(g, 'lung cancer', { x: 1270, y: 380, w: 240, color: SC.dependent });
+    T(g, 'one outcome, many variables', { x: 1270, y: 640, size: 22, weight: 600, anchor: 'middle', fill: SC.dim });
+    cap(g, 'adjusting for the others');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('type');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-type', prompt: ['Which statement is inferential?'],
+    build: withPic('type', choice([[`The mean age of these ${WARD.length} patients is ${sFmt(MEAN_AGE)} years.`], [`${SMOKERS.length} of the ward’s ${WARD.length} patients smoke.`],
+      [`Hypertension affects about ${sFmt(P_HT * 100)} % of the town, judging by a sample of ${TOWN_N}.`], ['Here is a bar chart of the ward’s ages.']], 2,
+      'Right. It uses a sample of 100 to draw a conclusion about the whole town: inferential.',
+      ['That describes the patients we have, and goes no further: descriptive.', 'A count of the patients we have: descriptive.', null,
+        'A chart presents the data we have: descriptive.'])) },
+  { id: 'p-grid', prompt: ['Descriptive or inferential?'],
+    build: withPic('grid', grid([
+      { parts: [`${sFmt(PCT_SMOKE)} % of these ${WARD.length} patients smoke`], ans: ['d'], why: 'Data we have.' },
+      { parts: ['Is the new drug better than the standard?'], ans: ['i'], why: 'Tests a claim.' },
+      { parts: ['A table of the patients’ ages'], ans: ['d'], why: 'Just presents.' },
+      { parts: ['Prevalence in the town, from a sample'], ans: ['i'], why: 'Sample → population.' },
+    ], [['d', 'descriptive', null, 'D'], ['i', 'inferential', null, 'I']], { multi: false, text: true })) },
+  { id: 'p-gen', prompt: ['Which type of statistics does NOT generalize beyond the collected data?'],
+    build: withPic('gen', choice([['inferential statistics'], ['descriptive statistics'], ['hypothesis testing'], ['estimation']], 1,
+      'Right. Descriptive statistics only describes the data at hand.',
+      ['Inferential statistics generalizes on purpose: from a sample to a population.', null,
+        'Hypothesis testing is part of inferential statistics: it reaches beyond the sample.',
+        'Estimation is part of inferential statistics: it estimates a population value.'])) },
+  { id: 'p-par', prompt: ['Which of these is a parametric test?'],
+    build: withPic('par', choice([['chi-square test'], ['Mann–Whitney U test'], ['t-test'], ['none of these']], 2,
+      'Right. The t-test assumes a distribution (usually normal): parametric.',
+      ['Chi-square is the lecture’s non-parametric example: it assumes no distribution.', 'Mann–Whitney U is non-parametric: it suits ranked or non-normal data.', null,
+        'One of them is parametric: the t-test.'])) },
+  { id: 'p-grid2', prompt: ['Parametric or non-parametric?'],
+    build: withPic('grid2', grid([
+      { parts: ['Blood pressure, bell-shaped'], ans: ['p'], why: 'Continuous, normal.' },
+      { parts: ['Pain score, none to severe'], ans: ['n'], why: 'Ordinal.' },
+      { parts: ['Only 8 patients, skewed'], ans: ['n'], why: 'Small and skewed.' },
+      { parts: ['ANOVA'], ans: ['p'], why: 'Assumes normality.' },
+    ], [['p', 'parametric', null, 'P'], ['n', 'non-parametric', null, 'N']], { multi: false, text: true })) },
+  { id: 'p-var', prompt: ['Smoking and lung cancer are studied together. Which analysis is this?'],
+    build: withPic('var', choice([['univariate'], ['bivariate'], ['multivariate']], 1,
+      'Right. Two variables, an exposure and an outcome: bivariate.',
+      ['Univariate looks at one variable at a time. Here there are two.', null,
+        'Multivariate needs more than two variables. Here there are exactly two.'])) },
+  { id: 'p-multi', prompt: ['Which analysis adjusts for confounders and finds independent predictors?'],
+    build: withPic('multi', choice([['univariate'], ['bivariate'], ['descriptive only'], ['multivariate, such as multiple regression']], 3,
+      'Right. More than two variables at once: multivariate, such as multiple regression.',
+      ['Univariate looks at one variable: it cannot adjust for anything.', 'Bivariate looks at two variables: nothing else is taken into account.',
+        'Describing the data adjusts for nothing; this needs a multivariate analysis.', null])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

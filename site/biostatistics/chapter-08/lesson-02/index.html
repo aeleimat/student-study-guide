@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 8, Lesson 2: Relative, Cumulative and Contingency Tables — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 8 (Data Summarization Using Tables), lesson 2: a stack of ward files and the chapter's table
+// map with today's three tables lit; the relative frequency table (sixty children's heights, f ÷ n × 100, the slide's
+// 41.6 rounded to 41.7); the cumulative frequency table (fifteen people's health, a running total of tokens, the
+// slide's missing brackets); why only ranked data (blood group against degree of anaemia); check 1; the contingency
+// table (smoking in 254 males and 70 females, column percentages, counts against shares, the columns adding back to
+// their groups); check 2; the slide's ICU question built in code (forty stays → classes, relative and cumulative
+// columns); the map closed; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-08/lesson-02.md.
+const CHAPTER = { number: 802, label: '8, lesson 2', title: 'Relative, Cumulative and Contingency Tables', minutes: 7, language: 'en', lead: false, next: '../../chapter-09/lesson-01/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+// pose x, y, o (rounded), written only when they change
+function pose(e, x, y, o) {
+  const s = st(e), X = r1(x), Y = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (s.x !== X || s.y !== Y || s.o !== O) put(e, { x: X, y: Y, o: O });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+function setTxt(e, s) { s = String(s); if (e.textContent !== s) e.textContent = s; return e; }
+function setD(e, d) { if (e._d !== d) { e.setAttribute('d', d); e._d = d; } return e; }
+function setA(e, k, v) { if (e['_a' + k] !== v) { e.setAttribute(k, v); e['_a' + k] = v; } return e; }
+// a text, centred and bold by default, hidden until t0
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); show(e, t0, .4); return e; };
+// one line in several colours: parts [[str, colour], …]; t0 null leaves it hidden for the page to fade
+function richT(p, parts, x, y, t0, { size = 28, weight = 700, anchor = 'middle' } = {}) {
+  const e = T(p, '', { x, y, size, anchor, weight, o: 0 });
+  for (const [s, c] of parts) { const ts = mk('tspan', { fill: c }, e); ts.textContent = s; }
+  if (t0 != null) show(e, t0, .4);
+  return e;
+}
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+// a straight arrow from a to b
+function arrowAB(p, [x1, y1], [x2, y2], { color = COL.chalk, w = 5, head = 16, o = 1 } = {}) {
+  const g = G(p, { o }), L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  path(g, `M${x1} ${y1}L${(x2 - ux * head * .8).toFixed(1)} ${(y2 - uy * head * .8).toFixed(1)}`, { stroke: color, 'stroke-width': w });
+  path(g, `M${(x2 - ux * head - uy * head * .65).toFixed(1)} ${(y2 - uy * head + ux * head * .65).toFixed(1)}L${x2} ${y2}L${(x2 - ux * head + uy * head * .65).toFixed(1)} ${(y2 - uy * head - ux * head * .65).toFixed(1)}Z`, { fill: color });
+  return g;
+}
+// a bracket over a span, ends turned down: x1 → x2 at y
+const bracketD = (x1, x2, y, h = 12) => `M${r1(x1)} ${r1(y + h)}V${r1(y)}H${r1(x2)}V${r1(y + h)}`;
+const pc = (v, dp = 1) => sFmt(v, dp) + ' %';
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const expand = (labels, fs) => labels.flatMap((l, i) => new Array(fs[i]).fill(l));
+// slide 12: heights of sixty children in four classes
+const H_CLS = ['100–', '110–', '120–', '130–140'], H_F = [10, 15, 25, 10];
+const HT = sFreq(expand(H_CLS, H_F), H_CLS), H_N = sSum(H_F);
+const H_SUM1 = sSum(HT.map(r => sRound(r.rel, 1)));          // the rounded percentages add to 100.1
+// slide 13: health of fifteen people (ordinal)
+const HL = ['Unhealthy', 'Healthy', 'Very healthy'], HL_F = [5, 3, 7];
+const HLT = sFreq(expand(HL, HL_F), HL), HL_N = sSum(HL_F);
+const HL_COL = [SC.range, SC.mode, SC.median];
+// slide 14: a contingency table, smoking etc. in males and females (column percentages)
+const CT_G = ['Males', 'Females'], CT_COL = [SC.series[1], SC.series[2]];
+const CT = [['Smoking', 50, 30], ['Drug abuse', 40, 4], ['Alcohol abuse', 94, 11], ['C.V. diseases', 70, 25]];
+const CT_N = [sSum(CT.map(r => r[1])), sSum(CT.map(r => r[2]))], CT_ALL = CT_N[0] + CT_N[1];   // 254, 70, 324
+const ctPct = (v, n) => v / n * 100;
+const ctCell = (v, n) => `${sFmt(v)} (${pc(ctPct(v, n))})`;
+// slide 15, question 1: forty ICU stays (days)
+const ICU = [15, 22, 14, 12, 21, 34, 19, 11, 13, 1, 16, 4, 23, 8, 12, 18, 24, 17, 14, 3, 10, 12, 9, 15,
+  20, 5, 19, 13, 17, 11, 16, 19, 24, 12, 7, 14, 17, 10, 14, 23];
+const ICU_C = { start: 1, width: 5, n: 7 };
+const ICT = sClassFreq(ICU, ICU_C.start, ICU_C.width, ICU_C.n);
+const ICU_COL = [...SC.series, SC.dim];
+const icuCls = v => ICT.findIndex(r => v >= r.lo && v <= r.hi);
+// slide 16, question 3: adolescents and adults
+const Q3 = [['Smoking', 100, 88], ['Depression', 80, 30]], Q3_N = [150, 170];
+// the ranking contrast (an illustration): degree of anaemia in twelve patients
+const AN = ['mild', 'moderate', 'severe'], AN_F = [6, 4, 2];
+const AN_CUM = AN_F.map((_, i) => sSum(AN_F.slice(0, i + 1)));
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+
+/* ---------- page-local pieces ---------- */
+// A desk with a stack of patient files, a pen cup and a clipboard. .drop(t, t0) the folders fall in one by one.
+function fileDesk(p, { x, y }) {
+  const g = G(p, { x, y });
+  mk('rect', { x: -280, y: 0, width: 560, height: 24, rx: 6, fill: SC.wood }, g);
+  mk('rect', { x: -250, y: 24, width: 22, height: 150, fill: '#6d5238' }, g);
+  mk('rect', { x: 228, y: 24, width: 22, height: 150, fill: '#6d5238' }, g);
+  const FC = ['#d9b878', '#cfae6c', '#e2c58a', '#c9a565'], JIT = [0, 14, -10, 8, -16, 6, 18, -6, 10];
+  const folders = JIT.map((dx, i) => {
+    const f = G(g, { x: dx - 40, y: -14 - i * 25, o: 0 });
+    mk('rect', { x: -150, y: -12, width: 300, height: 24, rx: 4, fill: FC[i % 4], stroke: '#8a6a4a', 'stroke-width': 2 }, f);
+    mk('rect', { x: 90, y: -18, width: 50, height: 8, rx: 3, fill: FC[(i + 1) % 4] }, f);
+    mk('rect', { x: -140, y: -6, width: 10, height: 12, fill: SC.series[i % 6] }, f);
+    return { f, x: dx - 40, y: -14 - i * 25 };
+  });
+  // pen cup and clipboard
+  mk('rect', { x: 170, y: -64, width: 46, height: 64, rx: 6, fill: '#3a5578' }, g);
+  path(g, 'M180 -64L172 -110M193 -64L196 -116M206 -64L214 -104', { stroke: SC.series[0], 'stroke-width': 5 });
+  const cb = G(g, { x: 120, y: -90 });
+  mk('rect', { x: -6, y: -60, width: 70, height: 96, rx: 6, fill: SC.wood }, cb);
+  mk('rect', { x: 2, y: -48, width: 54, height: 78, rx: 3, fill: SC.paper }, cb);
+  for (let i = 0; i < 5; i++) mk('rect', { x: 10, y: -38 + i * 13, width: 38 - (i % 2) * 12, height: 4, fill: '#9aa3ad' }, cb);
+  put(cb, { o: 0 });
+  return Object.assign(g, {
+    drop(t, t0) {
+      folders.forEach((F, i) => { const a = t0 + i * .18, e = out(ramp(t, a, a + .45)); pose(F.f, F.x, F.y - 300 * (1 - e), ramp(t, a, a + .12)); });
+      fade(cb, ramp(t, t0 + 1.8, t0 + 2.2));
+      return g;
+    },
+  });
+}
+
+// The forty ICU stays as a stacked bar, x0 … x0 + w at y: one segment per class (width f ÷ 40).
+// .xAt(c) the x of a running count c
+function icuBar(p, { x0, w, y, h = 56, o = 1 }) {
+  const g = G(p, { o }), xAt = c => x0 + w * c / ICU.length;
+  let c0 = 0;
+  const segs = ICT.map((r, j) => {
+    const e = mk('rect', { x: r1(xAt(c0)), y: y - h / 2, width: r1(Math.max(0, xAt(c0 + r.f) - xAt(c0))), height: h, fill: ICU_COL[j], 'fill-opacity': .75, stroke: SC.board, 'stroke-width': 2 }, g);
+    c0 += r.f; return e;
+  });
+  mk('rect', { x: x0, y: y - h / 2, width: w, height: h, rx: 4, fill: 'none', stroke: COL.chalk, 'stroke-width': 3 }, g);
+  T(g, '0', { x: x0, y: y + h / 2 + 30, size: 20, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(g, sFmt(ICU.length) + ' patients', { x: x0 + w, y: y + h / 2 + 30, size: 20, fill: SC.dim, anchor: 'middle', weight: 700 });
+  return Object.assign(g, { xAt, segs });
+}
+
+// A small ladder of three ordered chips with a rising arrow (the ranking idea); origin at the bottom-left step
+function ladder(p, { x, y, gap = 200, rise = 90, labels = AN, color = SC.ordinal, size = 24, stair = true }) {
+  const g = G(p, { x, y });
+  let d = '';
+  labels.forEach((_, i) => { d += `${i ? 'L' : 'M'}${i * gap - 80} ${-i * rise + 34}H${i * gap + 80}`; });
+  if (stair) path(g, d, { stroke: SC.cardEdge, 'stroke-width': 4, fill: 'none' });
+  const chips = labels.map((s, i) => labelChip(g, s, { x: i * gap, y: -i * rise, size, color }));
+  return Object.assign(g, { chips, gap, rise });
+}
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'From files to tables', (m, D) => {
+  const p = panel(0), tW = m('ward'), tM = m('map'), tL = m('lit');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  ward(W, { x: 800, y: 450, beds: 2, windows: 3 }).dim(.5);
+  const dk = fileDesk(W, { x: 800, y: 700 });
+  cam.to({ x: 780, y: 560, z: 1.7 }, 8.8, 2.4);
+  hide(cam.el, tM - .5, .5);
+  // the opening title on a dark card over the ward
+  const ttl = G(p, { o: 0 }); show(ttl, .2, .7); hide(ttl, tW - .5, .5);
+  box(ttl, 280, 60, 1040, 200, { stroke: SC.cardEdge, fill: SC.board });
+  T(ttl, 'BIOSTATISTICS · CHAPTER 8 · LESSON 2', { x: 800, y: 110, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Relative, Cumulative', { x: 800, y: 178, size: 54, fill: SC.tables, anchor: 'middle', weight: 800 });
+  T(ttl, 'and contingency tables', { x: 800, y: 228, size: 32, fill: SC.dim, anchor: 'middle', weight: 600 });
+  const lastT = say(p, 'last lesson: the stack became frequency tables', 800, 110, 8.8, { size: 30, fill: COL.chalk }); hide(lastT, tM - .5, .4);
+  // the chapter map
+  const mg = G(p, { o: 0 }); show(mg, tM - .1, .5);
+  T(mg, 'Chapter 8: the table map', { x: 800, y: 190, size: 34, anchor: 'middle', weight: 800 });
+  const map = tableMap(mg, { x: 800, y: 470, dimTo: .4 });
+  const Q = [['relative', 'what share?', 22.0], ['cumulative', 'how many up to here?', 23.0], ['contingency', 'how do groups compare?', 24.3]];
+  const notes = Q.map(([id, s, t0]) => { const [nx, ny] = map.pt(id, 'b'); return { e: T(mg, s, { x: nx, y: ny + 36, size: 22, fill: SC.sample, anchor: 'middle', weight: 800, o: 0 }), id, t0 }; });
+  clockRun(t => {
+    dk.drop(t, tW + .2);
+    map.build(ramp(t, tM, tM + 2)).tick('raw', ramp(t, 14.4, 14.8)).tick('simple', ramp(t, 15.5, 15.9));
+    map.focus(['tables', 'frequency', 'relative', 'cumulative', 'contingency'], ramp(t, 16.8, 17.4));
+    notes.forEach(({ e, id, t0 }) => { map.glow(id, ramp(t, t0 - .2, t0 + .3)); fade(e, ramp(t, t0, t0 + .4)); });
+    void tL;
+  }, D);
+}],
+
+/* ---------- rel ---------- */
+['rel', 'Relative frequency', (m, D) => {
+  const p = panel(0), tF = m('formula'), tK = m('kids'), tP = m('pct'), tT = m('total'), tY = m('why');
+  say(p, 'Relative frequency table', 800, 74, .2, { size: 40, weight: 800, fill: SC.tables });
+  richT(p, [['each count as a ', SC.dim], ['percentage', COL.chalk], [' (or proportion) of the total', SC.dim]], 800, 122, 2.8, { size: 27, weight: 600 });
+  const fg = G(p, { o: 0 }); show(fg, tF + .1, .5);
+  M(fg, ['relative % = ', F('f', 'n'), ' × 100'], { x: 800, y: 212, size: 40, fill: SC.sample });
+  const nChip = labelChip(p, `n = ${sFmt(H_N)} children`, { x: 1240, y: 212, size: 24, color: SC.sample, o: 0 });
+  const tb = dataTable(p, { x: 470, y: 500, cols: [{ title: 'Height (cm)', w: 200 }, { title: 'Frequency (f)', w: 190 }, { title: 'Relative %', w: 190, color: SC.sample }], rows: HT.map(r => [r.value, '', '']), total: ['Total', '', ''], rowH: 58, headH: 58 });
+  const rowY = HT.map((_, i) => tb.pt(i, 0)[1]);
+  // a row of dots beside each row: one dot per child
+  const KT = [17.3, 18.6, 19.9, 21.3];
+  const dots = HT.map((r, i) => Array.from({ length: r.f }, (_, j) => { const e = mk('circle', { cx: 830 + j * 15, cy: rowY[i], r: 6, fill: SC.data }, p); put(e, { o: 0 }); return e; }));
+  // the sums: one at a time on one spot
+  const PT = [23.0, 26.3, 29.9, 23.0], PEND = [26.0, 29.6, 38.3, 26.0];
+  const calc = HT.map((r, i) => richT(p, [[`${sFmt(r.f)} ÷ ${sFmt(H_N)} × 100 = `, COL.chalk], [pc(r.rel), SC.sample]], 1150, 760, null, { size: 34, weight: 800 }));
+  const both = richT(p, [['rows 1 and 4: ', SC.dim], [`${sFmt(HT[0].f)} ÷ ${sFmt(H_N)} × 100 = `, COL.chalk], [pc(HT[0].rel), SC.sample]], 1150, 760, null, { size: 34, weight: 800 });
+  const exact = say(p, `${sFmt(HT[2].f)} ÷ ${sFmt(H_N)} = ${sFmt(HT[2].rel / 100, 4)}…, rounds to ${pc(HT[2].rel)}`, 1150, 810, 31.0, { size: 24, fill: SC.dim, weight: 600 });
+  hide(exact, PEND[2] - .4, .4);
+  const tag = labelChip(p, `slide: ${sFmt(Math.floor(HT[2].rel * 10) / 10, 1)}, rounded up`, { x: 1380, y: rowY[2], size: 20, color: SC.confounder, o: 0 });
+  const sumT = say(p, `${HT.map(r => sFmt(sRound(r.rel, 1), 1)).join(' + ')} = ${sFmt(H_SUM1, 1)}: rounding`, 470, 720, tT + 1.2, { size: 22, fill: SC.dim, weight: 600 });
+  void sumT;
+  // why: a count against a share
+  const why1 = say(p, `${sFmt(HT[2].f)} children`, 1150, 760, 44.6, { size: 38, fill: COL.chalk, weight: 800 }); hide(why1, 46.8, .4);
+  const why2 = richT(p, [[pc(HT[2].rel), SC.sample], [` ≈ ${sFmt(HT[2].rel, 0)} % of the group`, COL.chalk]], 1150, 760, 47.3, { size: 38, weight: 800 });
+  void why2;
+  say(p, 'the share, whatever the size of the group', 1150, 815, 49.0, { size: 24, fill: SC.dim, weight: 600 });
+  clockRun(t => {
+    HT.forEach((r, i) => {
+      const k = ramp(t, KT[i], KT[i] + 1);
+      dots[i].forEach((d, j) => fade(d, ramp(k * r.f - j, 0, 1) * (1 - .65 * ramp(t, tY + .9, tY + 1.3) * (i === 2 ? 0 : 1))));
+      tb.text(i, 1, t >= KT[i] ? sFmt(Math.round(k * r.f)) : '');
+      tb.text(i, 2, t >= PT[i] + .8 ? sFmt(r.rel, 1) : '');
+      tb.ring(i, 2, hold(t, PT[i] + .6, PEND[i]), SC.sample).ring(i, 1, hold(t, PT[i], PEND[i]), SC.cream);
+      tb.hiRow(i, Math.min(1, hold(t, KT[i] - .1, KT[i] + 1.3) + (i === 2 ? ramp(t, tY + .9, tY + 1.3) : 0)));
+      if (i < 3) fade(calc[i], i === 0 ? 0 : hold(t, PT[i], PEND[i]));
+    });
+    fade(calc[3], 0); fade(both, hold(t, PT[0], PEND[0]));
+    fade(nChip, ramp(t, tK + .4, tK + .8)); nChip.lit(Math.max(hold(t, PT[0], PEND[0]), hold(t, PT[1], PEND[1]), hold(t, PT[2], PEND[2] - 4)));
+    fade(tag, ramp(t, 33.6, 34.0));
+    tb.text('total', 1, t >= tT + .3 ? sFmt(H_N) : '').text('total', 2, t >= tT + .6 ? '≈ 100' : '');
+    tb.ring('total', 1, hold(t, tT + .3, tT + 4.5), SC.cream).ring('total', 2, hold(t, tT + .6, tY), SC.sample);
+  }, D);
+}],
+
+/* ---------- cum ---------- */
+['cum', 'Cumulative frequency', (m, D) => {
+  const p = panel(0), tH = m('health'), t1 = m('c1'), t2 = m('c2'), t3 = m('c3');
+  say(p, 'Cumulative frequency table', 800, 74, .2, { size: 40, weight: 800, fill: SC.tables });
+  say(p, 'a running total', 800, 122, 2.9, { size: 28, fill: SC.dim, weight: 600 });
+  const ban = labelChip(p, 'ranked data only: ordinal, interval / ratio', { x: 800, y: 182, size: 24, color: SC.ordinal, o: 0 });
+  show(ban, 4.6, .4);
+  const tb = dataTable(p, { x: 450, y: 470, cols: [{ title: 'Health rating', w: 210 }, { title: 'Frequency (f)', w: 180 }, { title: 'Cumulative f', w: 170, color: SC.sample }, { title: 'Cumulative %', w: 180, color: SC.sample }], rows: HLT.map(r => [r.value, '', '', '']), total: ['Total', '', '', ''], rowH: 60, headH: 58 });
+  const rowY = HLT.map((_, i) => tb.pt(i, 0)[1]);
+  const run = arrowAB(p, [52, rowY[0] - 20], [52, rowY[2] + 22], { color: SC.sample, w: 5, o: 0 }); show(run, 3.0, .5);
+  // fifteen tokens in three groups, then into one running bar
+  const GX0 = 912, SW1 = 36, GAP = 32, TY = 330, BY = 540, BX0 = 920;
+  const barG = G(p, { o: 0 }); show(barG, t1 - .2, .4);
+  mk('rect', { x: BX0, y: BY - 38, width: HL_N * SW1, height: 76, rx: 8, fill: '#0b1626', stroke: SC.cardEdge, 'stroke-width': 3 }, barG);
+  const toks = [], homes = [];
+  let gx = GX0;
+  HLT.forEach((r, gi) => {
+    for (let j = 0; j < r.f; j++) { homes.push([gx + j * SW1 + SW1 / 2, gi]); toks.push(personToken(p, { x: gx + j * SW1 + SW1 / 2, y: TY, h: 46, color: HL_COL[gi], o: 0 })); }
+    say(p, `${r.value}: ${sFmt(r.f)}`, gx + r.f * SW1 / 2, TY + 56, 15.9 + gi * 1.15, { size: 21, fill: HL_COL[gi], weight: 800 });
+    gx += r.f * SW1 + GAP;
+  });
+  const brk = path(p, 'M0 0', { stroke: SC.sample, 'stroke-width': 4, fill: 'none' });
+  const brT = T(p, '', { x: 0, y: BY + 92, size: 26, fill: SC.sample, anchor: 'middle', weight: 800, o: 0 });
+  const GT = [t1 + .3, t2 + .3, t3 + .3];
+  // the sums, one at a time on one spot (the brackets glow on the second)
+  const S1 = richT(p, [[`${sFmt(HLT[0].cum)} ÷ ${sFmt(HL_N)} × 100 = `, COL.chalk], [pc(HLT[0].cumRel), SC.sample]], 1190, 740, null, { size: 32, weight: 800 });
+  const S2 = T(p, '', { x: 1190, y: 740, size: 32, anchor: 'middle', weight: 800, o: 0 });
+  const bL = mk('tspan', { fill: SC.sample }, S2); bL.textContent = '(';
+  const s2m = mk('tspan', { fill: COL.chalk }, S2); s2m.textContent = `${sFmt(HL_F[0])} + ${sFmt(HL_F[1])}`;
+  const bR = mk('tspan', { fill: SC.sample }, S2); bR.textContent = ')';
+  const s2e = mk('tspan', { fill: COL.chalk }, S2); s2e.textContent = ` ÷ ${sFmt(HL_N)} × 100 = `;
+  const s2r = mk('tspan', { fill: SC.sample }, S2); s2r.textContent = pc(HLT[1].cumRel); void s2m; void s2e; void s2r;
+  const fix = say(p, `the slide wrote ${sFmt(HL_F[0])} + ${sFmt(HL_F[1])} / ${sFmt(HL_N)}: it needs the brackets`, 1190, 795, 31.4, { size: 23, fill: SC.confounder, weight: 700 });
+  hide(fix, t3 - .4, .4);
+  const S3 = richT(p, [[`(${HL_F.map(v => sFmt(v)).join(' + ')}) ÷ ${sFmt(HL_N)} × 100 = `, COL.chalk], [pc(HLT[2].cumRel, 0), SC.sample]], 1190, 740, null, { size: 32, weight: 800 });
+  const last = say(p, 'the last row always reaches the total', 1190, 795, 43.1, { size: 24, fill: SC.dim, weight: 600 });
+  void last;
+  const HTM = [15.9, 17.0, 18.2];
+  const CF = [t1 + .6, t2 + 1.6, t3 + 2.2], CP = [t1 + 3, 28.6, t3 + 3.4];
+  clockRun(t => {
+    let n = 0;
+    toks.forEach((tk, i) => {
+      const [hx, gi] = homes[i], j = i - sSum(HL_F.slice(0, gi)), a = GT[gi] + j * .12, e = io(ramp(t, a, a + .6));
+      pose(tk, lerp(hx, BX0 + i * SW1 + SW1 / 2, e), lerp(TY, BY, e) - Math.sin(Math.PI * e) * 40, ramp(t, HTM[gi], HTM[gi] + .3));
+      if (e >= 1) n++;
+    });
+    const x1 = BX0 + n * SW1;
+    setD(brk, n ? bracketD(BX0, x1, BY + 50, -12) : 'M0 0');
+    fade(brk, n ? 1 : 0);
+    setTxt(brT, `running total: ${n}`); pose(brT, (BX0 + Math.max(x1, BX0 + 200)) / 2, BY + 92, n ? 1 : 0);
+    HLT.forEach((r, i) => {
+      tb.text(i, 1, t >= HTM[i] ? sFmt(r.f) : '');
+      tb.text(i, 2, t >= CF[i] ? sFmt(r.cum) : '');
+      tb.text(i, 3, t >= CP[i] ? sFmt(r.cumRel, 1) : '');
+      tb.hiRow(i, hold(t, GT[i] - .3, i < 2 ? GT[i + 1] - .3 : D + 1));
+      tb.ring(i, 2, hold(t, CF[i], CF[i] + 1.6), SC.sample).ring(i, 3, hold(t, CP[i], CP[i] + 1.8), SC.sample);
+    });
+    tb.text('total', 1, t >= 43.2 ? sFmt(HL_N) : '').text('total', 2, t >= 43.2 ? '—' : '').text('total', 3, t >= 43.2 ? '—' : '');
+    fade(S1, hold(t, t1 + 3, t2 - .1)); fade(S2, hold(t, 28.6, t3 - .1)); fade(S3, hold(t, t3 + 3.4, D + 1));
+    const gl = hold(t, 31.3, 37.5) * (.5 + .5 * Math.sin((t - 31.3) * 6)) ;
+    const bc = mix(SC.sample, '#ffffff', Math.round(clamp01(gl) * 10) / 10);
+    setA(bL, 'fill', bc); setA(bR, 'fill', bc);
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'health of fifteen people', { x: 320, y: 200, size: 28, anchor: 'middle', weight: 800 });
+  dataTable(p, { x: 320, y: 380, cols: [{ title: 'Health rating', w: 230 }, { title: 'Frequency (f)', w: 190 }], rows: HLT.map(r => [r.value, r.f]), total: ['Total', HL_N], rowH: 56 });
+  HLT.forEach((r, gi) => { for (let j = 0; j < r.f; j++) personToken(p, { x: 320 + (gi - 1) * 170 + (j - (r.f - 1) / 2) * 22, y: 600, h: 34, color: HL_COL[gi] }); });
+  T(p, 'not very healthy = ?', { x: 320, y: 720, size: 32, fill: SC.sample, anchor: 'middle', weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-notvery', prompt: [`Fifteen people: ${HL_F[0]} unhealthy, ${HL_F[1]} healthy and ${HL_F[2]} very healthy. How many are not very healthy?`],
+  build: blanks([{ parts: ['not very healthy = ', { box: String(HLT[1].cum) }, ' people'], why: `${HL_F[0]} + ${HL_F[1]} = ${HLT[1].cum}: the running total up to "healthy".`, hint: 'Add the first two rows: the running total up to healthy.' }]),
+}], done) }],
+
+/* ---------- rank ---------- */
+['rank', 'Why ranked data', (m, D) => {
+  const p = panel(0), tO = m('ord'), tC = m('cap');
+  // left: blood group, no order
+  const L = G(p);
+  box(L, 70, 150, 680, 560);
+  T(L, 'Blood group', { x: 410, y: 220, size: 34, anchor: 'middle', weight: 800 });
+  labelChip(L, 'nominal', { x: 410, y: 272, size: 22, color: SC.nominal });
+  const BG = ['A', 'B', 'AB', 'O'], BX = [190, 337, 483, 630], PERM = [2, 0, 3, 1];
+  const bch = BG.map((s, i) => labelChip(L, s, { x: BX[i], y: 470, size: 30, color: SC.nominal }));
+  const bArr = arrowAB(L, [150, 390], [670, 390], { color: SC.dim, w: 5, o: 0 }); show(bArr, 4.2, .4);
+  const cr = G(L, { o: 0 }); show(cr, 7.4, .3);
+  path(cr, 'M380 360L440 420M440 360L380 420', { stroke: SC.bad, 'stroke-width': 8 });
+  say(L, 'any order will do: a running total means nothing', 410, 600, 8.0, { size: 23, fill: SC.dim, weight: 600 });
+  // right: degree of anaemia, a real order
+  const R = G(p);
+  box(R, 850, 150, 680, 560);
+  T(R, 'Degree of anaemia', { x: 1190, y: 220, size: 34, anchor: 'middle', weight: 800 });
+  labelChip(R, 'ordinal', { x: 1190, y: 272, size: 22, color: SC.ordinal });
+  say(R, 'or the length of stay in days', 1190, 326, tO + 1.6, { size: 22, fill: SC.dim, weight: 600 });
+  const ld = ladder(R, { x: 990, y: 600, gap: 200, rise: 95, stair: false });
+  const rArr = path(R, 'M0 0', { stroke: SC.sample, 'stroke-width': 5, fill: 'none' });
+  const tags = AN.map((s, i) => T(R, `${s} or less: ${sFmt(AN_CUM[i])}`, { x: 990 + i * 200, y: 600 - i * 95 - 52, size: 22, fill: SC.sample, anchor: 'middle', weight: 800, o: 0 }));
+  const RP = [[910, 660], [1090, 660], [1090, 565], [1290, 565], [1290, 470], [1440, 470]];
+  ld.chips.forEach(c => fade(c, 0));
+  const capG = G(p, { o: 0 }); show(capG, tC + .2, .5);
+  richT(capG, [['cumulative tables are for ', COL.chalk], ['ordinal', SC.ordinal], [', ', COL.chalk], ['interval', SC.interval], [' and ', COL.chalk], ['ratio', SC.ratio], [' data', COL.chalk]], 800, 800, 0, { size: 34, weight: 800 });
+  say(R, `an illustration: ${sFmt(sSum(AN_F))} patients, made-up counts`, 1190, 686, tO + 2.0, { size: 22, fill: SC.confounder, weight: 700 });
+  clockRun(t => {
+    const sh = io(ramp(t, 5.2, 6.6));
+    bch.forEach((c, i) => pose(c, lerp(BX[i], BX[PERM[i]], sh), 470 - 60 * Math.sin(Math.PI * sh) * (i % 2 ? 1 : -1), 1));
+    ld.chips.forEach((c, i) => fade(c, ramp(t, tO + .2 + i * .25, tO + .5 + i * .25)));
+    // the arrow climbs the steps: a partial polyline, its head drawn at the end
+    const k = ramp(t, tO + 2.2, tO + 6.2), segs = RP.slice(1).map((q, i) => Math.hypot(q[0] - RP[i][0], q[1] - RP[i][1])), tot = sSum(segs);
+    let left = k * tot, d = `M${RP[0][0]} ${RP[0][1]}`;
+    for (let i = 0; i < segs.length && left > 0; i++) { const u = Math.min(1, left / segs[i]); d += `L${r1(lerp(RP[i][0], RP[i + 1][0], u))} ${r1(lerp(RP[i][1], RP[i + 1][1], u))}`; left -= segs[i]; }
+    setD(rArr, k > 0 ? d : 'M0 0');
+    tags.forEach((e, i) => fade(e, ramp(k, [.18, .55, .9][i], [.18, .55, .9][i] + .08)));
+    fade(L, 1 - .5 * ramp(t, tO, tO + .5) + .5 * ramp(t, tC, tC + .5));
+  }, D);
+}],
+
+/* ---------- cont ---------- */
+['cont', 'Contingency table', (m, D) => {
+  const p = panel(0), tH = m('head'), tS = m('smoke'), tP = m('pct'), tC = m('cmp'), tT = m('tot'), tO = m('over');
+  say(p, 'Contingency table', 800, 74, .2, { size: 40, weight: 800, fill: SC.series[3] });
+  say(p, 'compares a variable among different groups (populations)', 800, 122, 1.9, { size: 26, fill: SC.dim, weight: 600 });
+  const tb = dataTable(p, { x: 540, y: 420, cols: [{ title: 'Variable', w: 230, align: 'start' }, { title: CT_G[0], w: 210, color: CT_COL[0] }, { title: CT_G[1], w: 210, color: CT_COL[1] }, { title: 'Total', w: 210, color: SC.data }], rows: [['n (%)', '', '', ''], ...CT.map(r => [r[0], '', '', ''])], rowH: 54, headH: 56 });
+  const [gx1] = tb.pt(-1, 1), [gx2] = tb.pt(-1, 2), top = 420 - tb.h / 2, bot = 420 + tb.h / 2;
+  const gChip = labelChip(p, 'groups in the columns', { x: (gx1 + gx2) / 2, y: top - 34, size: 22, color: SC.sample, o: 0 });
+  const cChip = labelChip(p, 'characteristics in the rows', { x: 245, y: bot + 36, size: 22, color: SC.sample, o: 0 });
+  // the sums under the table, one at a time
+  const ROW = 1;
+  const calc = [
+    [23.1, 27.8, [[`${sFmt(CT[0][1])} ÷ ${sFmt(CT_N[0])} × 100 = `, COL.chalk], [pc(ctPct(CT[0][1], CT_N[0])), CT_COL[0]], [' of the males', SC.dim]]],
+    [28.0, 32.0, [[`${sFmt(CT[0][2])} ÷ ${sFmt(CT_N[1])} × 100 = `, COL.chalk], [pc(ctPct(CT[0][2], CT_N[1])), CT_COL[1]], [' of the females', SC.dim]]],
+    [40.3, 46.9, [[`${sFmt(CT[0][1] + CT[0][2])} ÷ ${sFmt(CT_ALL)} × 100 = `, COL.chalk], [pc(ctPct(CT[0][1] + CT[0][2], CT_ALL)), SC.data], [' of everyone', SC.dim]]],
+  ].map(([a, b, parts]) => ({ e: richT(p, parts, 540, 690, null, { size: 32, weight: 800 }), a, b }));
+  const colSum = j => sSum(CT.map(r => sRound(ctPct(r[j], CT_N[j - 1]), 1)));
+  const sums = [1, 2].map(j => richT(p, [[`${CT_G[j - 1]}: ${CT.map(r => sFmt(r[j])).join(' + ')} = ${sFmt(CT_N[j - 1])}`, COL.chalk], [`  (${pc(colSum(j))})`, CT_COL[j - 1]]], 540, 660 + (j - 1) * 48, null, { size: 28, weight: 800 }));
+  const ovr = say(p, 'if one person sat in two rows, a column would pass 100 %', 800, 812, 51.2, { size: 26, fill: SC.confounder, weight: 700 });
+  void ovr;
+  // counts against shares: twin bars on the right
+  const CB = G(p, { o: 0 });
+  const BASE = 560, HMAX = 240, sc = v => HMAX * v / 50;
+  T(CB, 'who smokes?', { x: 1290, y: 268, size: 28, anchor: 'middle', weight: 800 });
+  path(CB, `M1050 ${BASE}H1530`, { stroke: COL.chalk, 'stroke-width': 3 });
+  const BAR = [[1110, CT[0][1], sFmt(CT[0][1]), 0, 0], [1190, CT[0][2], sFmt(CT[0][2]), 1, 0], [1360, ctPct(CT[0][1], CT_N[0]), pc(ctPct(CT[0][1], CT_N[0])), 0, 1], [1440, ctPct(CT[0][2], CT_N[1]), pc(ctPct(CT[0][2], CT_N[1])), 1, 1]];
+  const bars = BAR.map(([x, v, lab, c, grp]) => ({ r: mk('rect', { x: x - 32, y: BASE, width: 64, height: 0, fill: CT_COL[c], 'fill-opacity': .85 }, CB), l: T(CB, lab, { x, y: BASE - sc(v) - 12, size: 22, fill: COL.chalk, anchor: 'middle', weight: 800, o: 0 }), v, grp }));
+  T(CB, 'count', { x: 1150, y: BASE + 34, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(CB, '% of own group', { x: 1400, y: BASE + 34, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  const truth = say(p, 'a larger share of females smoke', 1290, 640, 37.4, { size: 26, fill: CT_COL[1], weight: 800 });
+  void truth;
+  const GO = [tC + .3, 36.2];
+  const OT = [47.6, 47.9, 48.2];
+  clockRun(t => {
+    fade(gChip, hold(t, 5.6, tH)); fade(cChip, hold(t, 7.2, tH));
+    tb.hiCol(0, hold(t, 7.2, tH), SC.sample);
+    // the n row
+    tb.text(0, 1, t >= 10.6 ? ctCell(CT_N[0], CT_ALL) : '').text(0, 2, t >= 12.6 ? ctCell(CT_N[1], CT_ALL) : '').text(0, 3, t >= 14.3 ? `${sFmt(CT_ALL)} (100 %)` : '');
+    // smoking
+    const r0 = CT[0];
+    tb.text(ROW, 1, t >= 25.8 ? ctCell(r0[1], CT_N[0]) : t >= 16.6 ? sFmt(r0[1]) : '');
+    tb.text(ROW, 2, t >= 30.7 ? ctCell(r0[2], CT_N[1]) : t >= 17.7 ? sFmt(r0[2]) : '');
+    tb.text(ROW, 3, t >= 45.0 ? ctCell(r0[1] + r0[2], CT_ALL) : t >= 18.8 ? sFmt(r0[1] + r0[2]) : '');
+    tb.hiRow(ROW, hold(t, tS, tO + .2));
+    CT.slice(1).forEach((r, i) => {
+      tb.text(i + 2, 1, t >= OT[i] ? ctCell(r[1], CT_N[0]) : '').text(i + 2, 2, t >= OT[i] ? ctCell(r[2], CT_N[1]) : '').text(i + 2, 3, t >= OT[i] ? ctCell(r[1] + r[2], CT_ALL) : '');
+    });
+    [[1, 23.1, 27.8], [2, 28.0, 32.0], [3, 40.3, 46.9]].forEach(([c, a, b]) => { tb.ring(ROW, c, hold(t, a, b)).ring(0, c, hold(t, a, b), SC.cream); });
+    tb.hiCol(1, Math.max(hold(t, 5.6, tH), hold(t, tO + .9, D + 1) * .6), SC.sample);
+    tb.hiCol(2, Math.max(hold(t, 5.6, tH), hold(t, tO + 1.4, D + 1) * .6), SC.sample);
+    calc.forEach(({ e, a, b }) => fade(e, hold(t, a, b)));
+    sums.forEach((e, j) => fade(e, ramp(t, tO + .9 + j * .5, tO + 1.3 + j * .5)));
+    bars.forEach(({ r, l, v, grp }) => {
+      const k = out(ramp(t, GO[grp], GO[grp] + .9)), hh = sc(v) * k;
+      setA(r, 'y', String(r1(BASE - hh))); setA(r, 'height', String(r1(hh)));
+      fade(l, ramp(t, GO[grp] + .7, GO[grp] + 1));
+    });
+    fade(CB, ramp(t, tC + .1, tC + .5) * (1 - .6 * ramp(t, tO, tO + .5)));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'smoking in the females', { x: 320, y: 220, size: 28, anchor: 'middle', weight: 800 });
+  const tb = dataTable(p, { x: 320, y: 400, cols: [{ title: 'Variable', w: 200, align: 'start' }, { title: CT_G[1], w: 200, color: CT_COL[1] }], rows: [['n', CT_N[1]], [CT[0][0], CT[0][2]]], rowH: 58 });
+  tb.ring(1, 1, 1).ring(0, 1, 1, SC.cream);
+  T(p, '% of the females = ?', { x: 320, y: 600, size: 32, fill: SC.sample, anchor: 'middle', weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-fsmoke', prompt: [`Of ${CT_N[1]} females, ${CT[0][2]} smoke. What percent of the females smoke?`],
+  build: choice([[pc(CT[0][2], 0)], [pc(ctPct(CT[0][2], CT_N[1]))], [pc(ctPct(CT[0][2], CT_ALL))], [pc(ctPct(CT[0][1], CT_N[0]))]], 1,
+    `Right. ${CT[0][2]} ÷ ${CT_N[1]} × 100 = ${pc(ctPct(CT[0][2], CT_N[1]))}: each percentage uses its own column's total.`,
+    [`${CT[0][2]} is the count, not a percent. Divide it by the ${CT_N[1]} females, then times 100.`, null,
+      `That divides by all ${CT_ALL} people. The females' percent uses the females' total, ${CT_N[1]}.`,
+      `That is the males' percent (${CT[0][1]} of ${CT_N[0]}). For the females: ${CT[0][2]} of ${CT_N[1]}.`]),
+}], done) }],
+
+/* ---------- icu ---------- */
+['icu', 'Building the ICU tables', (m, D) => {
+  const p = panel(0), tR = m('raw'), tB = m('bins'), tL = m('rel'), tC = m('cum'), tD = m('read');
+  say(p, `ICU length of stay (days), n = ${sFmt(ICU.length)}`, 800, 74, .2, { size: 38, weight: 800, fill: SC.tables });
+  const tb = freqTable(p, { values: ICU, classes: ICU_C, label: 'Stay (days)', x: 1085, y: 480, rowH: 48 });
+  const TOP = 480 - tb.h / 2, LEFT = 1085 - tb.w / 2;
+  // raw: forty tiles, eight a row
+  const homes = ICU.map((_, i) => [330 + (i % 8 - 3.5) * 56, 400 + (Math.floor(i / 8) - 2) * 50]);
+  const mn = sMin(ICU), mx = sMax(ICU);
+  const tiles = ICU.map((v, i) => {
+    const g = G(p, { x: homes[i][0], y: homes[i][1], o: 0 });
+    const bg = mk('rect', { x: -24, y: -20, width: 48, height: 40, rx: 8, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2.5 }, g);
+    T(g, sFmt(v), { x: 0, y: 8, size: 21, anchor: 'middle', weight: 800 });
+    return { g, bg, v, c: icuCls(v) };
+  });
+  const rawT = say(p, 'detailed, but hard to read', 330, 580, 10.4, { size: 24, fill: SC.dim, weight: 600 }); hide(rawT, tB, .4);
+  const mmT = say(p, `from ${sFmt(mn)} day up to ${sFmt(mx)}`, 330, 240, tR + .8, { size: 24, fill: SC.sample, weight: 700 }); hide(mmT, tB, .4);
+  // each class's tiles fly to its frequency cell, in the data's order, when the voice names the class
+  const BT = [15.4, 18.0, 19.9, 22.1, 24.1, 26.5, 28.3];
+  const order = ICT.map(() => 0), rank = tiles.map(tl => order[tl.c]++);
+  const target = ICT.map((_, j) => tb.pt(j, 1));
+  const emptyBox = mk('rect', { x: LEFT + 4, y: tb.pt(5, 0)[1] - 21, width: tb.w - 8, height: 42, rx: 6, fill: 'none', stroke: SC.dim, 'stroke-width': 2.5, 'stroke-dasharray': '9 7' }, p);
+  put(emptyBox, { o: 0 });
+  // the stacked bar on the left (after the tiles have gone)
+  const bar = icuBar(p, { x0: 120, w: 420, y: 430, o: 0 });
+  const barT = say(p, `${sFmt(ICU.length)} patients = 100 %`, 330, 330, 31.3, { size: 26, fill: COL.chalk, weight: 800 });
+  hide(barT, tC - .2, .3);
+  const runB = path(p, 'M0 0', { stroke: SC.sample, 'stroke-width': 4, fill: 'none' });
+  const runT = T(p, '', { x: 330, y: 352, size: 26, fill: SC.sample, anchor: 'middle', weight: 800, o: 0 });
+  const readT = richT(p, [[`${sFmt(ICT[2].hi)} days or fewer: `, COL.chalk], [`${sFmt(ICT[2].cum)} of ${sFmt(ICU.length)} = ${pc(ICT[2].cumRel)}`, SC.sample]], 330, 560, null, { size: 26, weight: 800 });
+  const bigT = richT(p, [['biggest class: ', COL.chalk], [`${ICT[2].label} days (${sFmt(ICT[2].f)})`, SC.mode]], 330, 620, null, { size: 26, weight: 800 });
+  const LT = [35.4, 36.5, 37.5, 38.4, 39.3, 40.2, 41.2], CTM = [45.6, 46.4, 47.2, 48.1, 49.0, 49.8, 50.7];
+  clockRun(t => {
+    const arrived = ICT.map(() => 0);
+    tiles.forEach((tl, i) => {
+      const a = BT[tl.c] + rank[i] * Math.min(.12, 1.6 / Math.max(1, ICT[tl.c].f)), e = io(ramp(t, a, a + .6));
+      const [hx, hy] = homes[i], [txx, tyy] = target[tl.c];
+      pose(tl.g, lerp(hx, txx, e), lerp(hy, tyy, e) - Math.sin(Math.PI * e) * 60, ramp(t, tR + i * .04, tR + .3 + i * .04) * (1 - ramp(e, .85, 1)));
+      if (e >= 1) arrived[tl.c]++;
+      const ring = hold(t, tR + 1, tB) * ((tl.v === mn || tl.v === mx) ? 1 : 0);
+      setA(tl.bg, 'stroke', ring > .5 ? SC.sample : SC.cardEdge); setA(tl.bg, 'stroke-width', ring > .5 ? '4' : '2.5');
+    });
+    ICT.forEach((r, j) => {
+      tb.text(j, 1, t >= BT[j] ? sFmt(arrived[j]) : '');
+      tb.text(j, 2, t >= LT[j] ? sFmt(r.rel, 1) : '');
+      tb.text(j, 3, t >= CTM[j] ? sFmt(r.cum) : '');
+      tb.text(j, 4, t >= CTM[j] + .3 ? sFmt(r.cumRel, 1) : '');
+      tb.ring(j, 1, hold(t, BT[j], BT[j] + 1.8), SC.sample);
+      tb.ring(j, 3, hold(t, CTM[j], j < 6 ? CTM[j + 1] : CTM[j] + 1), SC.sample);
+      tb.hiRow(j, j === 2 ? hold(t, tD + .1, D + 1) * .8 : 0, j === 2 && t >= 57.9 ? SC.mode : SC.sample);
+    });
+    tb.ring(2, 3, Math.max(hold(t, CTM[2], CTM[3]), hold(t, tD + 2.6, D + 1)), SC.sample).ring(2, 4, hold(t, tD + 2.6, D + 1), SC.sample);
+    tb.ring(2, 1, Math.max(hold(t, BT[2], BT[2] + 1.8), hold(t, 57.9, D + 1)), t >= 57.9 ? SC.mode : SC.sample);
+    tb.text('total', 1, t >= 31.1 ? sFmt(ICU.length) : '').text('total', 2, t >= 42.0 ? sFmt(100, 1) : '').text('total', 3, t >= 50.9 ? '—' : '').text('total', 4, t >= 50.9 ? '—' : '');
+    tb.hiCol(2, hold(t, tL + .1, tC - .1), SC.sample).hiCol(3, hold(t, tC + .1, tD), SC.sample);
+    fade(emptyBox, ramp(t, 26.6, 27.0));
+    // the bar: in after the tiles; a segment lifts as its percent is read; the running total along the top
+    fade(bar, ramp(t, 31.2, 31.7));
+    bar.segs.forEach((s, j) => setA(s, 'fill-opacity', String(.75 + .25 * hold(t, LT[j] - .1, LT[j] + 1))));
+    let cum = 0; CTM.forEach((a, j) => { cum += ICT[j].f * io(ramp(t, a, a + .5)); });
+    if (t >= tD) cum = ICT[2].cum;
+    const xr = bar.xAt(cum);
+    setD(runB, cum > 0 ? bracketD(120, xr, 388, 12) : 'M0 0');
+    fade(runB, ramp(t, tC + .1, tC + .4));
+    setTxt(runT, t >= tD ? `${sFmt(ICT[2].hi)} days or fewer` : `running total: ${sFmt(Math.round(cum))}`); pose(runT, 330, 352, ramp(t, tC + .1, tC + .4) * (1 - hold(t, tD - .2, tD + .2, .2)));
+    fade(readT, ramp(t, 54.5, 54.9)); fade(bigT, ramp(t, 57.9, 58.3));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'Three tables, three questions', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const map = tableMap(p, { x: 800, y: 250, s: .72 });
+  const CARDS = [[.2, 'relative', 'Relative: what share?', ['f ÷ n × 100'], SC.sample, 290],
+    [t2, 'cumulative', 'Cumulative: how many up to here?', ['a running total, for ranked data'], SC.ordinal, 800],
+    [t3, 'contingency', 'Contingency: how do groups compare?', ['groups in columns, % within each'], SC.series[3], 1310]];
+  const cards = CARDS.map(([t0, id, title, lines, color, x]) => ({ c: noteCard(p, { x, y: 560, w: 490, title, lines, color, size: 23, o: 0 }), t0, id, x }));
+  const tb = freqTable(p, { values: ICU, classes: ICU_C, label: 'Stay (days)', x: 800, y: 640, s: .72, rowH: 46, o: 0 });
+  show(tb, t4 + .6, .5);
+  const capT = say(p, 'one table, all of them side by side', 800, 450, t4 + .8, { size: 28, fill: COL.chalk });
+  void capT;
+  clockRun(t => {
+    map.tick(['raw', 'simple'], 1);
+    cards.forEach(({ c, t0, id, x }, i) => {
+      pose(c, x, 560 + 14 * (1 - out(ramp(t, t0, t0 + .4))), ramp(t, t0, t0 + .3) * (1 - ramp(t, t4, t4 + .4)));
+      c.glow(hold(t, t0 + .1, i < 2 ? CARDS[i + 1][0] : t4));
+      map.glow(id, ramp(t, t0, t0 + .4));
+    });
+    tb.hiCol(1, hold(t, 22.6, 23.8), SC.sample).hiCol(2, hold(t, 23.4, 24.6), SC.sample).hiCol(3, hold(t, 24.2, D + 1), SC.sample).hiCol(4, hold(t, 24.2, D + 1), SC.sample);
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  at('rel', g => {
+    frame(g);
+    const tb = dataTable(g, { x: 1270, y: 400, cols: [{ title: 'Height', w: 150 }, { title: 'f', w: 110 }, { title: 'Relative %', w: 170, color: SC.sample }], rows: HT.map((r, i) => [r.value, r.f, i === 2 ? '?' : sFmt(r.rel, 1)]), total: ['Total', H_N, ''], rowH: 54 });
+    tb.hiRow(2, 1);
+    cap(g, 'relative % = f ÷ n × 100');
+  });
+  const icuTab = (g, hi) => {
+    const tb = dataTable(g, { x: 1270, y: 410, cols: [{ title: 'Stay (days)', w: 190 }, { title: 'Patients (f)', w: 190 }], rows: ICT.map(r => [r.label, r.f]), total: ['Total', ICU.length], rowH: 50 });
+    hi.forEach(i => tb.hiRow(i, 1));
+    return tb;
+  };
+  at('icu', g => { frame(g); icuTab(g, []); cap(g, 'ICU stays in classes of five days'); });
+  at('cum', g => { frame(g); icuTab(g, [0, 1, 2]); cap(g, `${sFmt(ICT[2].hi)} days or fewer: ?`, SC.sample); });
+  at('cumpct', g => {
+    frame(g);
+    const b = icuBar(g, { x0: 1060, w: 420, y: 430 });
+    const x1 = b.xAt(ICT[3].cum);
+    path(g, bracketD(1060, x1, 360, 14), { stroke: SC.sample, 'stroke-width': 4, fill: 'none' });
+    T(g, `${sFmt(ICT[3].hi)} days or fewer: ? %`, { x: (1060 + x1) / 2, y: 340, size: 24, fill: SC.sample, anchor: 'middle', weight: 800 });
+    T(g, `classes ${ICT[0].label} … ${ICT[3].label} days`, { x: 1270, y: 560, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+    cap(g, 'a running total, then ÷ n × 100');
+  });
+  at('ctype', g => {
+    frame(g);
+    dataTable(g, { x: 1270, y: 400, s: .95, cols: [{ title: 'Variable', w: 160, align: 'start' }, { title: 'Adolescents', w: 150, color: CT_COL[0] }, { title: 'Adults', w: 110, color: CT_COL[1] }, { title: 'Total', w: 100 }], rows: [['n', Q3_N[0], Q3_N[1], Q3_N[0] + Q3_N[1]], ...Q3.map(r => [r[0], r[1], r[2], r[1] + r[2]])], rowH: 56 });
+    cap(g, 'which kind of table?');
+  });
+  at('rank', g => {
+    frame(g);
+    const ld = ladder(g, { x: 1090, y: 520, gap: 180, rise: 90 });
+    ld.chips.forEach(c => fade(c, 1));
+    arrowAB(g, [1030, 590], [1450, 390], { color: SC.sample, w: 5 });
+    cap(g, 'the order is real');
+  });
+  at('match', g => {
+    frame(g);
+    tableMap(g, { x: 1270, y: 420, s: .42 }).glow(['relative', 'cumulative', 'contingency'], 1).tick(['raw', 'simple'], 1);
+    cap(g, 'three tables, three questions');
+  });
+  at('vcont', g => {
+    frame(g);
+    const w = G(g, { x: 1270, y: 330, s: .34 }); ward(w, { beds: 4 });
+    const x0 = 1040, x1 = 1500, px = v => x0 + (x1 - x0) * v / 30;
+    path(g, `M${x0} 600H${x1}`, { stroke: SC.continuous, 'stroke-width': 4 });
+    for (let v = 0; v <= 30; v += 5) { path(g, `M${px(v)} 600V614`, { stroke: SC.continuous, 'stroke-width': 3 }); T(g, String(v), { x: px(v), y: 642, size: 20, fill: SC.dim, anchor: 'middle', weight: 600 }); }
+    T(g, 'stay (days): a smooth ruler', { x: 1270, y: 580, size: 22, fill: SC.continuous, anchor: 'middle', weight: 800 });
+    cap(g, 'counted or measured?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('rel');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-rel', prompt: [`In the height table, ${HT[2].f} of ${H_N} children are in the ${HT[2].value} class. What is its relative frequency?`],
+    build: withPic('rel', choice([[pc(HT[1].rel)], [pc(HT[0].rel)], [pc(HT[2].rel)], [pc(H_N / HT[2].f)]], 2,
+      `Right. ${HT[2].f} ÷ ${H_N} × 100 = ${pc(HT[2].rel)}.`,
+      [`${pc(HT[1].rel)} is ${HT[1].f} ÷ ${H_N}, the 110– class.`, `${pc(HT[0].rel)} is ${HT[0].f} ÷ ${H_N}, the first class.`, null,
+        `That divides the wrong way (${H_N} ÷ ${HT[2].f}). Use f ÷ n × 100.`])) },
+  { id: 'p-icu', prompt: [`ICU stays in classes of five days (n = ${ICU.length}). Which class holds the most patients?`],
+    build: withPic('icu', choice([[`${ICT[0].label} days`], [`${ICT[2].label} days`], [`${ICT[3].label} days`], [`${ICT[4].label} days`]], 1,
+      `Right. ${ICT[2].label} days holds ${ICT[2].f} of the ${ICU.length} patients.`,
+      [`${ICT[0].label} days holds only ${ICT[0].f}.`, null, `${ICT[3].label} days holds ${ICT[3].f}: fewer than ${ICT[2].f}.`, `${ICT[4].label} days holds ${ICT[4].f}.`])) },
+  { id: 'p-cum', prompt: [`Same table: how many patients stayed ${ICT[2].hi} days or fewer?`],
+    build: withPic('cum', choice([[sFmt(ICT[2].f)], [sFmt(ICT[1].cum)], [sFmt(ICT[3].cum)], [sFmt(ICT[2].cum)]], 3,
+      `Right. The running total: ${ICT.slice(0, 3).map(r => r.f).join(' + ')} = ${ICT[2].cum}.`,
+      [`${ICT[2].f} is the ${ICT[2].label} class alone. Add the classes before it.`, `${ICT[1].cum} only reaches ${ICT[1].hi} days.`,
+        `${ICT[3].cum} reaches ${ICT[3].hi} days, one class too far.`, null])) },
+  { id: 'p-cumpct', prompt: [`What percent of the ${ICU.length} patients stayed ${ICT[3].hi} days or fewer?`],
+    build: withPic('cumpct', choice([[pc(ICT[3].cumRel)], [pc(ICT[3].rel)], [pc(ICT[2].cumRel)], [`${ICT[3].cum} %`]], 0,
+      `Right. ${ICT[3].cum} ÷ ${ICU.length} × 100 = ${pc(ICT[3].cumRel)}.`,
+      [null, `${pc(ICT[3].rel)} is the ${ICT[3].label} class alone.`, `${pc(ICT[2].cumRel)} is ${ICT[2].hi} days or fewer.`,
+        `${ICT[3].cum} is the count. Divide by ${ICU.length}, then times 100.`])) },
+  { id: 'p-ctype', prompt: [`A table has columns Adolescents (n = ${Q3_N[0]}) and Adults (n = ${Q3_N[1]}), and rows ${Q3.map(r => `${r[0]} (${r[1]}, ${r[2]}, total ${r[1] + r[2]})`).join(' and ')}. Which type of table is it?`],
+    build: withPic('ctype', choice([['a raw data table'], ['a simple frequency table'], ['a contingency table'], ['a cumulative frequency table']], 2,
+      'Right. Groups in the columns, a characteristic in each row, and totals: a contingency table.',
+      ['A raw table lists each individual, one per row.', 'A simple frequency table counts one variable; this compares two groups.', null,
+        'There are no running totals here.'])) },
+  { id: 'p-rank', prompt: ['Which type of table is used only with variables that permit ranking?'],
+    build: withPic('rank', choice([['contingency tables'], ['cumulative frequency tables'], ['simple frequency tables'], ['relative frequency tables']], 1,
+      'Right. A running total needs an order: ordinal, interval or ratio data.',
+      ['Contingency tables compare groups; any variable will do.', null, 'Simple frequency tables count any variable, nominal too.',
+        'Relative frequencies work for any variable, nominal too.'])) },
+  { id: 'p-match', prompt: ['Which table answers each question?'],
+    build: withPic('match', grid([
+      { parts: ['What share of children are 120–129 cm?'], ans: ['rel'], why: 'f ÷ n × 100.' },
+      { parts: ['How many stayed up to 15 days?'], ans: ['cum'], why: 'A running total.' },
+      { parts: ['Smoking in males and in females?'], ans: ['con'], why: 'Groups in columns.' },
+    ], [['rel', 'relative', null, 'R'], ['cum', 'cumulative', null, 'U'], ['con', 'contingency', null, 'T']], { multi: false, text: true })) },
+  { id: 'p-cont', prompt: ['Which variable is measured (continuous), not counted?'],
+    build: withPic('vcont', choice([['Number of infant deaths'], ['Number of beds in the hospital'], ['Number of records in the hospital'], ['Length of hospital stay']], 3,
+      'Right. Length of stay is measured on a smooth scale; the others are counts (discrete).',
+      ['Deaths are counted in whole numbers: discrete.', 'Beds are counted: discrete.', 'Records are counted: discrete.', null])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

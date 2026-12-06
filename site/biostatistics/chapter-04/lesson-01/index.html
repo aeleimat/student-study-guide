@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 4, Lesson 1: Populations, Samples and a Good Sample — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 4 (Population and sampling), lesson 1: a clinic waiting room, the camera pushes into the
+// population field (the chapter's thread: 100 tokens, target ellipse, study ellipse, sampling frame, gold sample);
+// target population, study population, sample and sampling; check 1; slide 4's cycle (sampling down, inference back
+// up, parameter and statistic); the six advantages of sampling; slide 7's representative and unrepresentative samples,
+// a size gauge (adequate) and a dartboard (unbiased); the size demo (1000 samples of 5 and of 50 from a town of 1,000
+// with 30 % diabetes, then a clinic-only sample); check 2; the wrap on the field, then the sampling tree; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-04/lesson-01.md.
+const CHAPTER = { number: 401, label: '4, lesson 1', title: 'Populations, Samples and a Good Sample', minutes: 7, language: 'en', lead: false, next: '../lesson-02/' };
+
+/* ---------- small helpers ---------- */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ramp = (t, a, b) => clamp01((t - a) / (b - a));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+const r1 = v => Math.round(v * 10) / 10;
+function pose(e, x, y, o) {
+  const s = st(e), X = r1(x), Y = r1(y), O = o == null ? s.o : Math.round(clamp01(o) * 1000) / 1000;
+  if (s.x !== X || s.y !== Y || s.o !== O) put(e, { x: X, y: Y, o: O });
+  return e;
+}
+function fade(e, o) { const O = Math.round(clamp01(o) * 1000) / 1000; if (st(e).o !== O) put(e, { o: O }); return e; }
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, size: 28, anchor: 'middle', weight: 700, ...o, o: 0 }); if (t0 != null) show(e, t0, .4); return e; };
+function richT(p, parts, x, y, t0, { size = 28, weight = 700, anchor = 'middle' } = {}) {
+  const e = T(p, '', { x, y, size, anchor, weight, o: 0 });
+  for (const [s, c] of parts) { const ts = mk('tspan', { fill: c }, e); ts.textContent = s; }
+  if (t0 != null) show(e, t0, .4);
+  return e;
+}
+const box = (g, x, y, w, h, { stroke = SC.cardEdge, sw = 3, rx = 22, fill = '#0b1626' } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': sw }, g);
+const oval = (g, cx, cy, rx, ry, a = {}) => mk('ellipse', { cx, cy, rx, ry, ...a }, g);
+function arrowAB(p, [x1, y1], [x2, y2], { color = COL.chalk, w = 5, head = 16, o = 1 } = {}) {
+  const g = G(p, { o }), L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  path(g, `M${x1} ${y1}L${(x2 - ux * head * .8).toFixed(1)} ${(y2 - uy * head * .8).toFixed(1)}`, { stroke: color, 'stroke-width': w });
+  path(g, `M${(x2 - ux * head - uy * head * .65).toFixed(1)} ${(y2 - uy * head + ux * head * .65).toFixed(1)}L${x2} ${y2}L${(x2 - ux * head + uy * head * .65).toFixed(1)} ${(y2 - uy * head - ux * head * .65).toFixed(1)}Z`, { fill: color });
+  return g;
+}
+// an arrowhead at (x, y) pointing along angle a (degrees)
+function headAt(p, x, y, a, color, size = 18) {
+  const r = a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return path(p, `M${(x - c * size - s * size * .6).toFixed(1)} ${(y - s * size + c * size * .6).toFixed(1)}L${x} ${y}L${(x - c * size + s * size * .6).toFixed(1)} ${(y - s * size - c * size * .6).toFixed(1)}Z`, { fill: color });
+}
+const chipAt = (p, text, x, y, color = SC.cream, size = 22) => labelChip(p, text, { x, y, color, size, o: 0 });
+// first k indices of list, in a fixed shuffled order
+const pickFrom = (list, k, salt) => list.slice().sort((a, b) => sHash(a, salt) - sHash(b, salt)).slice(0, k);
+const pct = (a, b) => a / b * 100;
+
+/* ---------- the chapter-4 thread: the population field ---------- */
+// The field (target population) with the study ellipse in its lower right, the sampling frame and the sample circle on
+// the right. Everything lives in one wrapper G (x, y, s) whose origin is the field's centre.
+const FIELD = { n: 100, w: 860, h: 520, size: 30 };
+const STUDY = { cx: 150, cy: 90, rx: 210, ry: 130 };
+const SAMPLE_AT = [770, 110], SAMPLE_R = 122, N_SAMPLE = 20;
+const TARGET_RX = FIELD.w / 2 + FIELD.size * .6, TARGET_RY = FIELD.h / 2 + FIELD.size * .6;
+function buildField(p, { x = 560, y = 450, s = 1, o = 1, core } = {}) {
+  const g = G(p, { x, y, s, o });
+  const tFill = oval(g, 0, 0, TARGET_RX, TARGET_RY, { fill: SC.cream, 'fill-opacity': .1, stroke: 'none' }); put(tFill, { o: 0 });
+  const sFill = G(g, { o: 0 });
+  oval(sFill, STUDY.cx, STUDY.cy, STUDY.rx, STUDY.ry, { fill: SC.good, 'fill-opacity': .16, stroke: SC.good, 'stroke-width': 4 });
+  const f = personField(g, { ...FIELD, core: core ?? FIELD.n });
+  const inStudy = ([bx, by]) => ((bx - STUDY.cx) / (STUDY.rx - 18)) ** 2 + ((by - STUDY.cy) / (STUDY.ry - 18)) ** 2 < 1;
+  const study = f.base.map((b, i) => (inStudy(b) ? i : -1)).filter(i => i >= 0);
+  const sample = pickFrom(study, N_SAMPLE, 7).sort((a, b) => a - b);
+  const circ = G(g, { o: 0 });
+  mk('circle', { cx: SAMPLE_AT[0], cy: SAMPLE_AT[1], r: SAMPLE_R, fill: SC.continuous, 'fill-opacity': .12, stroke: SC.continuous, 'stroke-width': 4 }, circ);
+  return { g, f, tFill, sFill, circ, study, sample };
+}
+
+/* ---------- page-local pieces ---------- */
+// slide 7's six subgroups (series colours); the target box holds 6 of each
+const SUB = SC.series;
+const CROWD = (() => { const L = []; for (let c = 0; c < 6; c++) for (let j = 0; j < 6; j++) L.push(c); return L.map((c, i) => [c, sHash(i, 31)]).sort((a, b) => a[1] - b[1]).map(a => a[0]); })();
+const REP = [0, 1, 2, 3, 4, 5, 3, 2, 1, 5, 0, 4];   // 2 of each subgroup
+const UNREP = [4, 4, 2, 4, 4, 4, 2, 4, 4, 2];        // 7 of subgroup 4 (purple), 3 of subgroup 2
+const nSub = list => new Set(list).size;
+// a dice face (randomization)
+function dice(p, { x, y, size = 64, o = 1 } = {}) {
+  const g = G(p, { x, y, o }), u = size / 2;
+  mk('rect', { x: -u, y: -u, width: size, height: size, rx: size * .2, fill: SC.paper, stroke: SC.metal, 'stroke-width': 3 }, g);
+  [[-.5, -.5], [.5, -.5], [0, 0], [-.5, .5], [.5, .5]].forEach(([a, b]) => mk('circle', { cx: a * u, cy: b * u, r: size * .09, fill: SC.board }, g));
+  return g;
+}
+// the size gauge: a slim bar from "small" to "large" with a "large enough" mark; .set(k) fills it to k
+function sizeGauge(p, { x, y, w = 560, o = 1, need = .62 } = {}) {
+  const g = G(p, { x, y, o });
+  mk('rect', { x: -w / 2, y: -18, width: w, height: 36, rx: 18, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 3 }, g);
+  const fill = mk('rect', { x: -w / 2 + 4, y: -14, width: 0, height: 28, rx: 14, fill: SC.good }, g);
+  const nx = -w / 2 + w * need;
+  path(g, `M${nx} -40V40`, { stroke: SC.sample, 'stroke-width': 4, 'stroke-dasharray': '7 6' });
+  T(g, 'large enough', { x: nx, y: -54, size: 22, fill: SC.sample, anchor: 'middle', weight: 800 });
+  T(g, 'small', { x: -w / 2, y: 70, size: 20, fill: SC.dim, anchor: 'start', weight: 700 });
+  T(g, 'large', { x: w / 2, y: 70, size: 20, fill: SC.dim, anchor: 'end', weight: 700 });
+  let last = -1;
+  return Object.assign(g, { set(k) { const v = Math.round(clamp01(k) * (w - 8)); if (v !== last) { fill.setAttribute('width', v); last = v; } return g; } });
+}
+// a dot strip 0–100 % from x0 to x1 with its axis at y: binned stacks, each dot ≈ per samples (at least one per value
+// that occurred). counts: [[value %, count] …]. .fill(k) shows the dots in a fixed shuffled order
+function dotStrip(p, { x0 = 480, x1 = 1480, y, counts, per = 10, r = 3.6, gap = 8, color = SC.data, o = 1 } = {}) {
+  const g = G(p, { o }), px = v => x0 + v / 100 * (x1 - x0);
+  path(g, `M${x0 - 10} ${y}H${x1 + 10}`, { stroke: COL.chalk, 'stroke-width': 3 });
+  for (let v = 0; v <= 100; v += 10) { path(g, `M${px(v)} ${y}V${y + 10}`, { stroke: COL.chalk, 'stroke-width': 3 }); T(g, v + ' %', { x: px(v), y: y + 36, size: 18, fill: SC.dim, anchor: 'middle', weight: 700 }); }
+  const dots = [];
+  counts.forEach(([v, c]) => { const k = Math.max(1, Math.round(c / per)); for (let j = 0; j < k; j++) dots.push(mk('circle', { cx: px(v), cy: y - 9 - j * gap, r, fill: color }, g)); });
+  const order = dots.map((d, i) => [d, sHash(i, 17)]).sort((a, b) => a[1] - b[1]).map(a => a[0]);
+  const ok = order.map(() => -1);
+  return Object.assign(g, {
+    px, n: dots.length,
+    fill(k) { order.forEach((d, i) => { const v = Math.round(clamp01(k * order.length - i) * 100) / 100; if (ok[i] !== v) { d.setAttribute('opacity', v); ok[i] = v; } }); return g; },
+  });
+}
+
+/* ---------- data (computed once, from the numbers shown) ---------- */
+// the cycle: a population of 100 with 30 diabetes; a sample of 20 holding 6 of them
+const CYC_N = 100, CYC_DIAB = pickFrom([...Array(CYC_N).keys()], 30, 3);
+const CYC_SAMPLE = [...pickFrom(CYC_DIAB, 6, 5), ...pickFrom([...Array(CYC_N).keys()].filter(i => !CYC_DIAB.includes(i)), 14, 5)].sort((a, b) => a - b);
+const CYC_K = CYC_SAMPLE.filter(i => CYC_DIAB.includes(i)).length;
+const PARAM = pct(CYC_DIAB.length, CYC_N), STAT = pct(CYC_K, CYC_SAMPLE.length);
+// the size demo: a town of 1,000 with 300 diabetes; 1,000 samples of 5 and 1,000 of 50, drawn in Python
+// (random.seed(41); pop = [1]*300 + [0]*700; random.sample(pop, n), n = 5 first, then n = 50): % with diabetes → count
+const TOWN = 1000, TOWN_D = 300;
+const DRAW5 = [[0, 158], [20, 356], [40, 326], [60, 121], [80, 29], [100, 10]];
+const DRAW50 = [[12, 3], [14, 5], [16, 7], [18, 26], [20, 36], [22, 51], [24, 76], [26, 98], [28, 124], [30, 114], [32, 138], [34, 109], [36, 81], [38, 52], [40, 36], [42, 19], [44, 16], [46, 7], [48, 2]];
+const drawStats = D0 => {
+  const tot = D0.reduce((a, [, c]) => a + c, 0), vs = D0.filter(([, c]) => c > 0).map(([v]) => v);
+  return { tot, lo: Math.min(...vs), hi: Math.max(...vs), near: pct(D0.filter(([v]) => Math.abs(v - pct(TOWN_D, TOWN)) <= 10).reduce((a, [, c]) => a + c, 0), tot) };
+};
+const S5 = drawStats(DRAW5), S50 = drawStats(DRAW50);
+const CLINIC = [14, 20], CLINIC_P = pct(...CLINIC);   // a clinic-only sample of 20: 14 with diabetes
+
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+const ADV = [['coin', 'Cost-effectiveness', 'fewer people, less money'], ['clock', 'Time savings', 'results come sooner'], ['target', 'Enhanced accuracy', 'each one measured carefully'],
+  ['globe', 'Scope and flexibility', 'more questions, more methods'], ['shield', 'Reduced bias', 'easier to supervise'], ['file', 'Easier data management', 'less to enter, clean, analyse']];
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A clinic waiting room', (m, D) => {
+  const p = panel(0), tC = m('clinic'), tF = m('field'), tH = m('how');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const room = G(W);
+  clinicWall(room, { x: 800, y: 450, chart: null, scale: false, ruler: false, cabinet: true, poster: false });
+  const pst = G(room, { x: 690, y: 330 });
+  mk('rect', { x: -95, y: -120, width: 190, height: 240, rx: 10, fill: '#22406a', stroke: SC.cardEdge, 'stroke-width': 4 }, pst);
+  statIcon(pst, 'drop', { y: -40, size: 90, color: SC.dependent });
+  T(pst, 'diabetes', { y: 50, size: 24, anchor: 'middle', weight: 800 });
+  T(pst, 'check today', { y: 82, size: 20, fill: SC.dim, anchor: 'middle', weight: 700 });
+  // a row of chairs with seated patients, a desk, the doctor with her clipboard
+  const CH = [430, 530, 630, 730, 830, 930];
+  const seated = CH.map((cx, i) => {
+    path(room, `M${cx - 38} 690H${cx + 38}M${cx - 32} 690V728M${cx + 32} 690V728M${cx + 34} 690V610`, { stroke: SC.metal, 'stroke-width': 7 });
+    mk('rect', { x: cx - 40, y: 676, width: 80, height: 16, rx: 6, fill: SC.blanket }, room);
+    return personToken(room, { x: cx, y: 648, h: 70 });
+  });
+  mk('rect', { x: 1130, y: 600, width: 260, height: 26, rx: 6, fill: SC.wood }, room);
+  mk('rect', { x: 1150, y: 626, width: 220, height: 104, rx: 6, fill: '#6f5438' }, room);
+  const doc = personToken(room, { x: 1260, y: 545, h: 110, prop: 'clipboard', color: SC.continuous });
+  T(room, 'doctor', { x: 1260, y: 470, size: 22, fill: SC.continuous, anchor: 'middle', weight: 800 });
+  cam.to({ x: 680, y: 640, z: 2.6 }, tF - .2, 1.6);
+  hide(cam.el, tF + 1.1, .6);
+  const ttl = G(p, { o: 0 }); show(ttl, .3, .8); hide(ttl, tC + 2.4, .5);
+  T(ttl, 'BIOSTATISTICS · CHAPTER 4 · LESSON 1', { x: 1180, y: 130, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(ttl, 'Population and sample', { x: 1180, y: 205, size: 60, anchor: 'middle', weight: 800 });
+  T(ttl, 'and what makes a good sample', { x: 1180, y: 260, size: 32, fill: SC.dim, anchor: 'middle', weight: 600 });
+  const q = say(p, 'how common is diabetes in this room?', 680, 300, tC + 3.2, { size: 30 }); hide(q, tF - .4, .4);
+  // the field: the whole country
+  const F = buildField(p, { core: 8, o: 0 }); show(F.g, tF + 1.1, .7);
+  const ctry = say(p, 'the whole country', 560, 128, tF + 1.6, { size: 34, weight: 800 });
+  const qm = chipAt(p, '?', 860, 120, SC.sample, 30);
+  void ctry;
+  const HOW = [['who', 360], ['why it works', 800], ['good sample', 1240]];
+  const how = HOW.map(([s, x], i) => ({ c: chipAt(p, s, x, 840, SC.cream, 26), x, t0: tH + .2 + 1.6 * i }));
+  const howN = HOW.map(([, x], i) => { const e = T(p, String(i + 1), { x: x - 120, y: 850, size: 26, fill: SC.sample, anchor: 'middle', weight: 800, o: 0 }); return e; });
+  clockRun(t => {
+    seated.forEach((tk, i) => tk.lift(.25 * bump(t, tC + .3 + .35 * i, tC + 1.1 + .35 * i)));
+    doc.lift(.3 * bump(t, tC + 4.6, tC + 5.6));
+    seated.forEach((tk, i) => tk.look('gold', i % 3 === 1 ? ramp(t, tC + 6, tC + 6.6) : 0));
+    F.f.grow(ramp(t, tF + 1.3, tF + 3.6)).outline(ramp(t, tF + 1.5, tF + 2.5)).pick([], 0).dim(0);
+    fade(qm, ramp(t, tF + 2, tF + 2.4));
+    how.forEach(({ c, x, t0 }, i) => { pose(c, x, 840 - 14 * (1 - out(ramp(t, t0, t0 + .4))), ramp(t, t0, t0 + .3)); fade(howN[i], ramp(t, t0, t0 + .3)); });
+  }, D);
+}],
+
+/* ---------- terms ---------- */
+['terms', 'Target, study, sample', (m, D) => {
+  const p = panel(0), tT = m('target'), tS = m('study'), tA = m('sample'), tP = m('sampling'), tO = 34.633;
+  const F = buildField(p), g = F.g;
+  const tl = say(p, 'target population', 560, 128, tT + .5, { size: 34, weight: 800 });
+  void tl;
+  say(p, 'everyone we want to speak about', 560, 160, tT + 1.7, { size: 22, fill: SC.dim, weight: 600 });
+  // generalise: an arrow out of the field
+  const gen = G(g, { o: 0 }); show(gen, tT + 9.4, .5);
+  arrowAB(gen, [-330, -170], [-400, -250], { color: SC.cream, w: 4 });
+  T(gen, 'generalise', { x: -360, y: -270, size: 22, fill: SC.cream, anchor: 'end', weight: 800 });
+  const sl = say(g, 'study population: the part we can reach', STUDY.cx, 325, tS + 2, { size: 24, fill: SC.good, weight: 800 });
+  void sl;
+  // the sampling frame: the registered patients we can list
+  const fr = frameList(g, { x: 770, y: -230, items: ['Clinic A · file 014', 'Clinic A · file 027', 'Clinic B · file 003', 'Clinic B · file 118', 'Clinic C · file 041', '…'], rowH: 28, colW: 250, size: 17, o: 0 });
+  show(fr, tS + 8, .5);
+  // sampling: an arrow from the study ellipse to the sample circle
+  const arr = G(g, { o: 0 }); show(arr, tA + .3, .4);
+  arrowAB(arr, [STUDY.cx + STUDY.rx + 8, STUDY.cy], [SAMPLE_AT[0] - SAMPLE_R - 10, SAMPLE_AT[1]], { color: SC.continuous, w: 5 });
+  say(g, 'sample', SAMPLE_AT[0], SAMPLE_AT[1] - SAMPLE_R - 18, tA + 1.4, { size: 28, fill: SC.continuous, weight: 800 });
+  say(g, 'sampling', (STUDY.cx + STUDY.rx + SAMPLE_AT[0] - SAMPLE_R) / 2, STUDY.cy - 22, tP + .2, { size: 24, fill: SC.continuous, weight: 800 });
+  say(g, N_SAMPLE + ' of ' + F.study.length, SAMPLE_AT[0], SAMPLE_AT[1] + SAMPLE_R + 32, tA + 3, { size: 22, fill: SC.dim, weight: 700 });
+  // the order, at the end
+  const ORD = [['target population', SC.cream, 520], ['study population', SC.good, 840], ['sample', SC.continuous, 1110]];
+  const ord = ORD.map(([s, c, x], i) => ({ c: chipAt(p, s, x, 860, c, 24), x, t0: tO + .9 + 1.4 * i }));
+  const oa = [0, 1].map(i => { const a = arrowAB(p, [ORD[i][2] + (i ? 105 : 125), 860], [ORD[i + 1][2] - (i ? 60 : 110), 860], { color: SC.dim, w: 3, head: 12, o: 0 }); return a; });
+  clockRun(t => {
+    fade(F.tFill, Math.max(hold(t, tT, tS + .3), .5 * ramp(t, tS, tS + .5)));
+    F.f.outline(ramp(t, tT + .2, tT + 1));
+    fade(F.sFill, ramp(t, tS + .5, tS + 1.2));
+    F.f.mark(F.study, SC.good, ramp(t, tS + .8, tS + 1.6));
+    F.f.pick(F.sample, ramp(t, tA + .6, tA + 1.4)).sampleTo(F.sample, SAMPLE_AT, ramp(t, tA + 1.2, tA + 3.4), 5).dim(.6 * ramp(t, tA + 3, tA + 3.6));
+    fade(F.circ, ramp(t, tA + .8, tA + 1.3));
+    fr.build(ramp(t, tS + 8.2, tS + 9.6)).mark([0, 2, 4], ramp(t, tA + 1.2, tA + 1.8));
+    ord.forEach(({ c, x, t0 }) => pose(c, x, 860, ramp(t, t0, t0 + .3)));
+    oa.forEach((a, i) => fade(a, ramp(t, ord[i + 1].t0 - .1, ord[i + 1].t0 + .2)));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  const F = buildField(p, { x: 300, y: 420, s: .52 });
+  F.f.outline(1).mark(F.study, SC.good, 1);
+  fade(F.tFill, .5); fade(F.sFill, 1);
+  say(p, 'all adults with diabetes in a country', 300, 250, 0, { size: 22, fill: SC.cream });
+  say(p, 'registered at three clinics', 380, 580, 0, { size: 22, fill: SC.good });
+  T(p, '?', { x: 470, y: 520, size: 48, fill: SC.sample, anchor: 'middle', weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-study', prompt: ['A researcher wants to learn about all adults with diabetes in a country, but she can only reach the patients registered at three clinics. What are those registered patients?'],
+  build: choice([['the target population'], ['the study population'], ['the sample'], ['a statistic']], 1,
+    'Right. They are the accessible part of the target population: the study population, from which the sample is drawn.',
+    ['The target population is all adults with diabetes in the country: everyone we want to speak about.', null,
+      'The sample is the few people picked from those registers, not all of them.',
+      'A statistic is a number that describes a sample, not a group of people.']),
+}], done) }],
+
+/* ---------- cycle ---------- */
+['cycle', 'Sampling and inference', (m, D) => {
+  const p = panel(0), tD = m('draw'), tM = m('measure'), tI = m('infer'), tN = m('names'), tC = m('cheat');
+  // population box (top) and sample box (bottom), slide 4
+  const PB = G(p, { o: 0 }); show(PB, .2, .5);
+  box(PB, 400, 70, 800, 270, { stroke: SC.cream });
+  const pc = labelChip(PB, 'Population', { x: 800, y: 70, size: 24 }); void pc;
+  const SB = G(p, { o: 0 }); show(SB, tD - .3, .4);
+  box(SB, 560, 600, 480, 170, { stroke: SC.continuous, fill: 'none' });
+  const pf = personField(p, { layout: 'grid', n: CYC_N, cols: 20, x: 800, y: 214, w: 740, h: 210, size: 26 });
+  labelChip(SB, 'Sample', { x: 800, y: 600, size: 24, color: SC.continuous });
+  // Sampling: down; Inference: the U-turn back up
+  const sa = G(p, { o: 0 }); show(sa, tD, .4);
+  arrowAB(sa, [640, 350], [640, 588], { color: SC.continuous, w: 6, head: 20 });
+  T(sa, 'Sampling', { x: 622, y: 478, size: 28, fill: SC.continuous, anchor: 'end', weight: 800 });
+  const inf = G(p);
+  const ip = path(inf, 'M1048 685H1240Q1300 685 1300 625V265Q1300 205 1240 205H1222', { stroke: SC.sample, 'stroke-width': 6, fill: 'none' }, { d: 0 });
+  draw(ip, tI + .3, 1.4);
+  const ih = headAt(inf, 1208, 205, 180, SC.sample, 22); put(ih, { o: 0 }); show(ih, tI + 1.6, .2);
+  say(inf, 'Inference', 1320, 452, tI + 1.4, { size: 28, fill: SC.sample, anchor: 'start', weight: 800 });
+  // the left column: population pill (? → about 30 %) and sample pill (30 %), parameter and statistic
+  const pQ = chipAt(p, 'population: ?', 210, 205, SC.cream, 24);
+  const pV = chipAt(p, 'about ' + sFmt(STAT) + ' %', 210, 205, SC.sample, 24);
+  const sP = chipAt(p, CYC_K + ' of ' + CYC_SAMPLE.length + ' = ' + sFmt(STAT) + ' %', 210, 685, SC.continuous, 24);
+  say(p, 'have diabetes', 210, 735, tM + 4.2, { size: 20, fill: SC.dim, weight: 700 });
+  const wPar = say(p, 'parameter', 210, 152, tN + .3, { size: 26, fill: SC.cream, weight: 800 });
+  const wSta = say(p, 'statistic', 210, 632, tN + 3.6, { size: 26, fill: SC.continuous, weight: 800 });
+  void wPar; void wSta;
+  const est = G(p, { o: 0 }); show(est, tN + 6.8, .4);
+  path(est, 'M120 604V262', { stroke: SC.sample, 'stroke-width': 4, 'stroke-dasharray': '9 7' });
+  headAt(est, 120, 248, -90, SC.sample, 16);
+  T(est, 'estimates', { x: 140, y: 440, size: 22, fill: SC.sample, anchor: 'start', weight: 800 });
+  // the cheat: the same share in both (computed from the tokens)
+  const bars = [[PARAM, 268, 'population'], [STAT, 780, 'sample']].map(([v, y]) => {
+    const g = G(p, { x: 210, y, o: 0 });
+    mk('rect', { x: -110, y: -9, width: 220, height: 18, rx: 9, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2 }, g);
+    mk('rect', { x: -110, y: -9, width: 220 * v / 100, height: 18, rx: 9, fill: SC.series[5] }, g);
+    T(g, sFmt(v) + ' %', { x: 122, y: 7, size: 18, fill: SC.series[5], anchor: 'start', weight: 800 });
+    return g;
+  });
+  const look = say(p, 'it only works if the sample looks like its population', 800, 860, tC + .6, { size: 28, fill: SC.sample, weight: 800 });
+  void look;
+  clockRun(t => {
+    pf.mark(CYC_DIAB, SC.series[5], ramp(t, 2.4, 3.4)).sampleTo(CYC_SAMPLE, [800, 688], ramp(t, tD + .2, tD + 2.2), 10).dim(.5 * ramp(t, tD + 2, tD + 2.6));
+    pose(pQ, 210, 205, ramp(t, tI - .2, tI + .2) * (1 - ramp(t, tI + 3.2, tI + 3.5)));
+    pose(pV, 210, 205, ramp(t, tI + 3.6, tI + 3.9));
+    pose(sP, 210, 685, ramp(t, tM + 3, tM + 3.4));
+    sP.lit(hold(t, tM + 3.2, tI + .2) + hold(t, tN + 3.4, tN + 6.2));
+    pV.lit(hold(t, tN + .2, tN + 3.2));
+    bars.forEach((b, i) => fade(b, ramp(t, tC + .2 + .6 * i, tC + .5 + .6 * i)));
+  }, D);
+}],
+
+/* ---------- adv ---------- */
+['adv', 'Six advantages of sampling', (m, D) => {
+  const p = panel(0), tN = m('note');
+  say(p, 'Why sample? Six advantages', 800, 120, .2, { size: 42, weight: 800 });
+  const AT = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map(m);
+  const cards = ADV.map(([ic, title, line], i) => {
+    const x = 300 + 500 * (i % 3), y = 330 + 230 * Math.floor(i / 3), w0 = G(p, { x, y, o: 0 });
+    const c = noteCard(w0, { title, lines: [line], icon: ic, w: 440, color: SC.series[i], size: 26 });
+    show(w0, AT[i], .3); pulse(w0, AT[i] + .3, 1.06);
+    return c;
+  });
+  const tag = chipAt(p, 'only if the sample is chosen well', 800, 790, SC.sample, 30);
+  clockRun(t => {
+    cards.forEach((c, i) => c.glow(hold(t, AT[i], i < 5 ? AT[i + 1] : tN)).dim(.73 * ramp(t, tN + .2, tN + .8)));
+    pose(tag, 800, 790 - 20 * (1 - out(ramp(t, tN + .4, tN + .8))), ramp(t, tN + .4, tN + .6));
+    tag.lit(ramp(t, tN + 3, tN + 3.4));
+  }, D);
+}],
+
+/* ---------- good ---------- */
+['good', 'A good sample', (m, D) => {
+  const p = panel(0), tR = m('rep'), tY = m('yes'), tN = m('no'), tA = m('ade'), tU = m('unb');
+  const TAGS = [['representative', 480], ['adequate', 800], ['unbiased', 1120]];
+  const tags = TAGS.map(([s, x], i) => ({ c: chipAt(p, s, x, 62, SC.good, 26), x, t0: .3 + [3, 4.2, 5.3][i] - .3 }));
+  // slide 7: the target population and its two samples
+  const CR = G(p); hide(CR, tA - .1, .5);
+  const TB = G(CR, { o: 0 }); show(TB, tR + 7.8, .5);
+  box(TB, 220, 140, 1160, 190, { stroke: SC.cream });
+  labelChip(TB, 'target population: ' + nSub(CROWD) + ' subgroups', { x: 800, y: 140, size: 22 });
+  const crowd = CROWD.map((c, i) => personToken(TB, { x: 262 + (i % 18) * 63.5, y: 205 + Math.floor(i / 18) * 72, h: 52, color: SUB[c] }));
+  const sideBox = (x0, list, label, good, t0) => {
+    const g = G(CR, { o: 0 }); show(g, t0, .5);
+    arrowAB(g, [x0 < 800 ? 640 : 960, 342], [x0 + 320 + (x0 < 800 ? 40 : -40), 452], { color: COL.chalk, w: 5 });
+    box(g, x0, 470, 640, 200, { stroke: good ? SC.good : SC.bad });
+    const ch = labelChip(g, label, { x: x0 + 320, y: 470, size: 22, color: good ? SC.good : SC.bad });
+    const per = Math.ceil(list.length / 2);
+    list.forEach((c, i) => personToken(g, { x: x0 + 320 + ((i % per) - (per - 1) / 2) * 78, y: 535 + Math.floor(i / per) * 76, h: 54, color: SUB[c] }));
+    T(g, nSub(list) + ' of ' + nSub(CROWD) + ' subgroups', { x: x0 + 320, y: 712, size: 24, fill: good ? SC.good : SC.bad, anchor: 'middle', weight: 800 });
+    T(g, good ? 'reflects the diversity' : 'does not reflect the diversity', { x: x0 + 320, y: 746, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+    return ch;
+  };
+  const yes = sideBox(120, REP, 'representative sample', true, tY + .2);
+  const no = sideBox(840, UNREP, 'unrepresentative sample', false, tN + .2);
+  const strat = chipAt(CR, 'e.g. stratification (lesson four)', 440, 816, SC.cream, 20);
+  const missing = new Set(CROWD.filter(c => !UNREP.includes(c)));
+  // adequate: the size gauge and the power bulb
+  const AD = G(p, { o: 0 }); show(AD, tA + .3, .5);
+  say(AD, 'large enough to show significance', 420, 230, tA + 1.6, { size: 26, fill: SC.cream });
+  const gauge = sizeGauge(AD, { x: 420, y: 430 });
+  const bulbG = G(AD, { x: 420, y: 610 });
+  const halo = mk('circle', { r: 70, fill: SC.sample, 'fill-opacity': .3 }, bulbG); put(halo, { o: 0 });
+  statIcon(bulbG, 'bulb', { size: 100, color: SC.sample });
+  const pw = chipAt(AD, 'increased power', 420, 740, SC.good, 24);
+  // unbiased: the dartboard and the dice
+  const UB = G(p, { o: 0 }); show(UB, tU + .2, .5);
+  say(UB, 'estimates close to the parameter', 1150, 230, tU + 2.2, { size: 26, fill: SC.cream });
+  const bt = biasTarget(UB, { x: 1150, y: 450, kind: 'random', spread: .3, r: 150, n: 12, seed: 4 });
+  say(UB, 'bullseye = the population parameter', 1150, 680, tU + 3, { size: 22, fill: SC.dim, weight: 700 });
+  const dz = dice(UB, { x: 1040, y: 770, size: 60, o: 0 });
+  const rz = chipAt(UB, 'randomization', 1180, 770, SC.good, 24);
+  clockRun(t => {
+    tags.forEach(({ c, x, t0 }, i) => {
+      pose(c, x, 62, ramp(t, t0, t0 + .3));
+      const on = i === 0 ? hold(t, tR, tA) : i === 1 ? hold(t, tA, tU) : hold(t, tU, D + 2);
+      c.lit(on).dim(.6 * (1 - on) * ramp(t, tR - .2, tR + .2));
+    });
+    crowd.forEach((tk, i) => tk.ring(missing.has(CROWD[i]) ? bump(t, tN + 1.6, tN + 3) + bump(t, tN + 3.4, tN + 4.8) : 0, SC.bad));
+    yes.tick(ramp(t, tY + 1.2, tY + 1.6)); no.cross(ramp(t, tN + 1.2, tN + 1.6));
+    fade(strat, ramp(t, tN + 6.6, tN + 7));
+    gauge.set(.95 * io(ramp(t, tA + 2, tA + 4.2)));
+    fade(halo, ramp(t, tA + 4.8, tA + 5.4));
+    fade(pw, ramp(t, tA + 5, tA + 5.4));
+    bt.show(ramp(t, tU + 2.4, tU + 4.8)).centre(ramp(t, tU + 2.6, tU + 3));
+    fade(dz, ramp(t, tU + 6, tU + 6.4)); fade(rz, ramp(t, tU + 6.2, tU + 6.6));
+  }, D);
+}],
+
+/* ---------- demo ---------- */
+['demo', 'Why size matters', (m, D) => {
+  const p = panel(0), tS = m('small'), tB = m('big'), tX = m('bias');
+  // the town: 1,000 dots, 300 with diabetes
+  const TW = G(p, { o: 0 }); show(TW, .3, .6);
+  const town = pickFrom([...Array(TOWN).keys()], TOWN_D, 11), tset = new Set(town);
+  for (let i = 0; i < TOWN; i++) mk('circle', { cx: 70 + (i % 40) * 7.6, cy: 150 + Math.floor(i / 40) * 7.6, r: 2.8, fill: tset.has(i) ? SC.series[5] : SC.population }, TW);
+  T(TW, 'a town of ' + sFmt(TOWN), { x: 220, y: 132, size: 24, anchor: 'middle', weight: 800 });
+  richT(TW, [[sFmt(pct(TOWN_D, TOWN)) + ' %', SC.series[5]], [' have diabetes', SC.ink]], 220, 362, .3, { size: 22 });
+  const PARx = pct(TOWN_D, TOWN);
+  const top = dotStrip(p, { y: 470, counts: DRAW5, o: 0 }), bot = dotStrip(p, { y: 790, counts: DRAW50, o: 0 });
+  // the 30 % line and the "within 10 points" band
+  const ln = G(p, { o: 0 }); show(ln, 3.6, .5);
+  [[470, 180], [790, 560]].forEach(([y, y0]) => mk('rect', { x: top.px(PARx - 10), y: y0, width: top.px(PARx + 10) - top.px(PARx - 10), height: y - y0, fill: SC.sample, 'fill-opacity': .07 }, ln));
+  path(ln, `M${top.px(PARx)} 150V470M${top.px(PARx)} 560V790`, { stroke: SC.cream, 'stroke-width': 3, 'stroke-dasharray': '10 8' });
+  T(ln, 'parameter ' + sFmt(PARx) + ' %', { x: top.px(PARx), y: 136, size: 24, anchor: 'middle', weight: 800 });
+  const lab = (y, n, t0) => { const g = G(p, { o: 0 }); show(g, t0, .4); T(g, 'samples of ' + n, { x: 300, y, size: 28, fill: SC.data, anchor: 'middle', weight: 800 }); T(g, sFmt(1000) + ' samples', { x: 300, y: y + 32, size: 20, fill: SC.dim, anchor: 'middle', weight: 700 }); T(g, 'each dot ≈ 10', { x: 300, y: y + 60, size: 20, fill: SC.dim, anchor: 'middle', weight: 700 }); return g; };
+  lab(422, 5, tS); lab(680, 50, tB);
+  const rd = (y, S0, t0) => { const g = G(p, { o: 0 }); show(g, t0, .4); T(g, 'lowest ' + sFmt(S0.lo) + ' % · highest ' + sFmt(S0.hi) + ' %', { x: 1480, y, size: 22, anchor: 'end', weight: 800 }); T(g, sFmt(S0.near, 1) + ' % within 10 points of ' + sFmt(PARx) + ' %', { x: 1480, y: y + 32, size: 20, fill: SC.sample, anchor: 'end', weight: 700 }); return g; };
+  rd(230, S5, tS + 6); rd(600, S50, tB + 3.2);
+  // the clinic-only sample
+  const BX = G(p, { o: 0 }); show(BX, tX + 1.6, .4);
+  const bx = bot.px(CLINIC_P);
+  mk('circle', { cx: bx, cy: 781, r: 11, fill: SC.bad, stroke: COL.chalk, 'stroke-width': 2 }, BX);
+  T(BX, 'diabetes clinic only: ' + CLINIC[0] + ' of ' + CLINIC[1] + ' = ' + sFmt(CLINIC_P) + ' %', { x: bx, y: 708, size: 22, fill: SC.bad, anchor: 'middle', weight: 800 });
+  const crs = G(BX, { x: bx, y: 745, o: 0 }); path(crs, 'M-14 -14L14 14M14 -14L-14 14', { stroke: SC.bad, 'stroke-width': 6 });
+  T(crs, 'wrong', { x: 26, y: 8, size: 22, fill: SC.bad, anchor: 'start', weight: 800 });
+  say(p, 'size cannot repair a biased choice', 800, 880, tX + 9.2, { size: 28, fill: SC.sample, weight: 800 });
+  clockRun(t => {
+    top.fill(ramp(t, tS + .4, tS + 5.4));
+    bot.fill(ramp(t, tB + .3, tB + 3.4));
+    fade(top, ramp(t, tS, tS + .4) * (1 - .55 * ramp(t, tB, tB + .5)));
+    fade(bot, ramp(t, tB, tB + .4));
+    fade(crs, ramp(t, tX + 7.8, tX + 8.2));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  T(p, 'a good sample', { x: 320, y: 200, size: 32, anchor: 'middle', weight: 800 });
+  sizeGauge(p, { x: 320, y: 420, w: 480 }).set(.8);
+  T(p, 'large enough to show significance', { x: 320, y: 560, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+  T(p, 'which character?', { x: 320, y: 640, size: 26, fill: SC.sample, anchor: 'middle', weight: 800 });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-adeq', prompt: ['Which character of a good sample means it is large enough to show significance?'],
+  build: choice([['representative'], ['unbiased'], ['adequate'], ['random']], 2,
+    'Right. An adequate sample is large enough: a bigger sample increases the power of the study.',
+    ['Representative means the sample reflects the subgroups of its population, not its size.',
+      'Unbiased means its estimates are close to the parameters of the population.', null,
+      'Random is a way of choosing a sample, not one of the three characters.']),
+}], done) }],
+
+/* ---------- wrap ---------- */
+['wrap', 'Putting it together', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4'), tX = 17.836;
+  const F = buildField(p), g = F.g; hide(g, tX, .6);
+  const l1 = say(g, 'target population', 0, -300, .4, { size: 30, weight: 800 }); void l1;
+  say(g, 'study population', STUDY.cx, 325, t2 + .3, { size: 26, fill: SC.good, weight: 800 });
+  say(g, 'sample', SAMPLE_AT[0], SAMPLE_AT[1] + SAMPLE_R + 40, t3 + .4, { size: 28, fill: SC.continuous, weight: 800 });
+  const ia = G(g);
+  const ip = path(ia, 'M690 -20Q640 -330 330 -270', { stroke: SC.sample, 'stroke-width': 5, fill: 'none' }, { d: 0 });
+  draw(ip, t3 + 2.4, 1.2);
+  const ih = headAt(ia, 316, -267, 170, SC.sample, 18); put(ih, { o: 0 }); show(ih, t3 + 3.5, .2);
+  say(ia, 'inference', 610, -250, t3 + 3, { size: 24, fill: SC.sample, weight: 800 });
+  const TG = [['representative', 480], ['adequate', 800], ['unbiased', 1120]];
+  const tags = TG.map(([s, x], i) => ({ c: chipAt(p, s, x, 850, SC.good, 26), x, t0: t4 + .9 + 1.1 * i }));
+  // next: the ways of picking one
+  const tr = samplingTree(p, { x: 800, y: 440, s: .85, o: 0 }); show(tr, tX + .2, .5);
+  say(p, 'next: the ways of picking a sample', 800, 220, tX + .5, { size: 30, fill: SC.sample, weight: 800 });
+  clockRun(t => {
+    fade(F.tFill, Math.max(hold(t, .1, t2), .4));
+    F.f.outline(ramp(t, .2, .8));
+    fade(F.sFill, ramp(t, t2 + .1, t2 + .6));
+    F.f.mark(F.study, SC.good, ramp(t, t2 + .3, t2 + .9));
+    F.f.pick(F.sample, ramp(t, t3 + .1, t3 + .6)).sampleTo(F.sample, SAMPLE_AT, ramp(t, t3 + .3, t3 + 2.2), 5).dim(.5 * ramp(t, t3 + 2, t3 + 2.5));
+    fade(F.circ, ramp(t, t3, t3 + .4));
+    tags.forEach(({ c, x, t0 }) => { pose(c, x, 850, ramp(t, t0, t0 + .3)); c.lit(hold(t, t0, t0 + 1.2)).tick(ramp(t, t0 + .9, t0 + 1.2)); });
+    tr.build(ramp(t, tX + .3, tX + 2));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720);
+  const cap = (g, s, c = COL.chalk) => T(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  // nested ellipses: target, study, sample
+  const nest = (g, lit, labels = true) => {
+    const L = [['target', 1270, 400, 250, 230, SC.cream], ['study', 1315, 455, 140, 115, SC.good], ['sample', 1345, 480, 58, 50, SC.continuous]];
+    L.forEach(([s, x, y, rx, ry, c], i) => {
+      oval(g, x, y, rx, ry, { fill: c, 'fill-opacity': lit == null || lit === i ? .18 : .05, stroke: c, 'stroke-width': lit === i ? 6 : 3, 'stroke-opacity': lit == null || lit === i ? 1 : .4 });
+      if (labels) T(g, s, { x: i === 0 ? 1160 : i === 1 ? 1280 : 1345, y: i === 0 ? 260 : i === 1 ? 392 : 488, size: 24, fill: c, anchor: 'middle', weight: 800 });
+    });
+  };
+  at('def', g => { frame(g); nest(g, 1, false); T(g, '?', { x: 1290, y: 410, size: 44, fill: SC.good, anchor: 'middle', weight: 800 }); cap(g, 'which group is lit?'); });
+  at('sort', g => { frame(g); nest(g, null); cap(g, 'target, study or sample?'); });
+  at('adv', g => {
+    frame(g);
+    ADV.forEach(([ic], i) => statIcon(g, ic, { x: 1120 + 150 * (i % 3), y: 230 + 150 * Math.floor(i / 3), size: 90, color: SC.series[i] }));
+    T(g, 'six advantages', { x: 1270, y: 480, size: 24, fill: SC.dim, anchor: 'middle', weight: 700 });
+    labelChip(g, 'no error at all?', { x: 1270, y: 590, size: 24, color: SC.bad }).cross(1);
+    cap(g, 'which is not on the list?');
+  });
+  at('rep', g => {
+    frame(g);
+    [[REP, 'sample A', 250], [UNREP, 'sample B', 520]].forEach(([list, s, y]) => {
+      T(g, s, { x: 1020, y: y - 60, size: 24, anchor: 'start', weight: 800 });
+      list.forEach((c, i) => personToken(g, { x: 1040 + (i % 6) * 72, y: y + Math.floor(i / 6) * 62 - 10, h: 46, color: SUB[c] }));
+      T(g, nSub(list) + ' of ' + nSub(CROWD) + ' subgroups', { x: 1540, y: y - 60, size: 22, fill: SC.dim, anchor: 'end', weight: 700 });
+    });
+    cap(g, 'why is sample B unrepresentative?');
+  });
+  at('unb', g => { frame(g); biasTarget(g, { x: 1270, y: 400, kind: 'random', spread: .3, r: 170, n: 12, seed: 4 }).centre(1); cap(g, 'estimates near the bullseye'); });
+  at('adeq', g => {
+    frame(g);
+    T(g, 'samples of 5', { x: 1270, y: 180, size: 28, anchor: 'middle', weight: 800 });
+    const s5 = dotStrip(g, { x0: 1030, x1: 1510, y: 600, counts: DRAW5, r: 3, gap: 7 }); s5.fill(1);
+    T(g, 'lowest ' + sFmt(S5.lo) + ' % · highest ' + sFmt(S5.hi) + ' %', { x: 1270, y: 690, size: 22, fill: SC.dim, anchor: 'middle', weight: 700 });
+    cap(g, 'too small to show an effect');
+  });
+  at('inf', g => {
+    frame(g);
+    box(g, 1060, 150, 420, 130, { stroke: SC.cream }); T(g, 'Population', { x: 1270, y: 225, size: 28, anchor: 'middle', weight: 800 });
+    box(g, 1060, 470, 420, 130, { stroke: SC.continuous }); T(g, 'Sample', { x: 1270, y: 545, size: 28, fill: SC.continuous, anchor: 'middle', weight: 800 });
+    arrowAB(g, [1150, 290], [1150, 458], { color: SC.dim, w: 4 });
+    path(g, 'M1480 535H1510Q1530 535 1530 515V235Q1530 215 1510 215H1496', { stroke: SC.sample, 'stroke-width': 6, fill: 'none' });
+    headAt(g, 1484, 215, 180, SC.sample, 18);
+    T(g, 'inference: ? → ?', { x: 1270, y: 390, size: 26, fill: SC.sample, anchor: 'middle', weight: 800 });
+    cap(g, 'which way does inference go?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('def');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-def', prompt: ['Which group is the accessible part of the target population, from which the sample is selected?'],
+    build: withPic('def', choice([['the sample'], ['the sampling frame'], ['the study population'], ['a parent statistic']], 2,
+      'Right. The study population is the part of the target population we can reach; the sample is drawn from it.',
+      ['The sample is taken from this group; it is not the whole accessible group.',
+        'The sampling frame is a list of the study population, not a group of people.', null,
+        'A statistic is a number from a sample, not a group of people.'])) },
+  { id: 'p-sort', prompt: ['Which group is it?'],
+    build: withPic('sort', grid([
+      { parts: ['all adults with diabetes in a country'], ans: ['t'], why: 'Who we speak about.' },
+      { parts: ['patients on three clinics’ registers'], ans: ['s'], why: 'The part we can reach.' },
+      { parts: ['200 patients picked from those registers'], ans: ['a'], why: 'The few we study.' },
+    ], [['t', 'target', null, 'T'], ['s', 'study', null, 'S'], ['a', 'sample', null, 'A']], { multi: false, text: true })) },
+  { id: 'p-adv', prompt: ['Which of these is NOT an advantage of sampling?'],
+    build: withPic('adv', choice([['cost-effectiveness'], ['removing every error'], ['time savings'], ['easier data management']], 1,
+      'Right. A sample always carries some sampling error; it cannot remove every error.',
+      ['Cost-effectiveness is on the lecture’s list: fewer people cost less.', null,
+        'Time savings is on the list: results come sooner.',
+        'Easier data management is on the list: less data to enter and clean.'])) },
+  { id: 'p-rep', prompt: ['Sample B holds only purple and pink people, while the target population has six colours. Why is it unrepresentative?'],
+    build: withPic('rep', choice([['It is too big.'], ['It was randomised.'], ['It has too few purple people.'], ['It includes only a few subgroups.']], 3,
+      'Right. It includes only a few subgroups, so it does not reflect the diversity of the target population.',
+      ['Size is not the problem: sample B is smaller than sample A.',
+        'Nothing says it was randomised; randomisation helps a sample be unbiased.',
+        'It has too many purple people, not too few.', null])) },
+  { id: 'p-unb', prompt: ['Estimates close to the parameters of the population are the sign of which character of a good sample?'],
+    build: withPic('unb', choice([['representative'], ['unbiased'], ['adequate'], ['random']], 1,
+      'Right. An unbiased sample gives estimates close to the population’s parameters.',
+      ['Representative means it reflects the population’s subgroups.', null,
+        'Adequate means it is large enough to show significance.',
+        'Random is a way of choosing, not one of the three characters.'])) },
+  { id: 'p-adeq', prompt: ['A tiny sample often fails to show a real effect. Which character of a good sample is missing?'],
+    build: withPic('adeq', choice([['unbiased'], ['representative'], ['adequate'], ['inferential']], 2,
+      'Right. It is not adequate: too small a sample has too little power to show a real effect.',
+      ['A tiny sample can still be fair; its problem is size.',
+        'Representative is about the subgroups, not about size.', null,
+        'Inferential is not one of the three characters of a good sample.'])) },
+  { id: 'p-inf', prompt: ['In the sampling cycle, inference takes a result from the … to the …?'],
+    build: withPic('inf', choice([['population, to the sample'], ['sample, to the population'], ['target, to the study population'], ['sample, to another sample']], 1,
+      'Right. We measure the sample and use that statistic to say something about the whole population.',
+      ['Population to sample is sampling, the arrow going down.', null,
+        'Target and study population are not the two ends of the cycle.',
+        'Inference speaks about the population, not about another sample.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

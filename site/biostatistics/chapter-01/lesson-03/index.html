@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 1, Lesson 3: Why Biostatistics Matters in Medicine — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 1, lesson 3: a hospital ward (beds, a thermometer chart on the wall, a cabinet of files), the
+// camera pushes into the statistics map and asks what it is for; the lecture's seven general uses, each with a small
+// demonstration (a table, 2,000 readings into one mean and one SD, two wards' death rates, a hypothesis tested, a bed
+// forecast, a health plan, a health gauge); the five reasons it matters in the medical field on an "evidence" hub; the
+// five clinical uses (a rapid test's calls with the accuracy names only, two drugs compared, smokers' risk, a recovery
+// line, a protocol from studies); the five education and healthcare uses; four hospital scenes sorted into uses; the
+// map with its four trays of uses; practice. Plan, errata and beats: books/biostatistics/chapters/chapter-01/lesson-03.md.
+const CHAPTER = { number: 103, label: '1, lesson 3', title: 'Why Biostatistics Matters in Medicine', minutes: 7, language: 'en', lead: false, next: '../../chapter-02/lesson-01/' };
+
+/* ---------- colours: one per list of uses ---------- */
+const C7 = SC.series[0], CRS = SC.series[1], CCL = SC.series[2], CED = SC.series[4];
+
+/* ---------- the data every number on screen comes from ---------- */
+const gaussAt = (i, k) => { const u = Math.max(1e-9, sHash(i, k)), v = sHash(i, k + 1); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+// 2,000 systolic blood pressure readings (mmHg) and 2,000 temperatures (°C), made here
+const BP = Array.from({ length: 2000 }, (_, i) => Math.round(120 + 12 * gaussAt(i, 1)));
+const BP_MEAN = sMean(BP), BP_SD = sSD(BP);
+const TEMPS = Array.from({ length: 2000 }, (_, i) => Math.round((37 + .3 * gaussAt(i + 4000, 3)) * 10) / 10);
+// two wards: admissions and deaths; the death rate per 100 admissions is computed
+const WARDS = [{ name: 'Ward A', adm: 400, deaths: 12 }, { name: 'Ward B', adm: 250, deaths: 15 }];
+const RATES = WARDS.map(w => w.deaths / w.adm * 100);
+// beds in use each winter; next winter from the straight-line trend (sFit)
+const BEDS = [42, 46, 49, 53], BED_FIT = sFit([1, 2, 3, 4], BEDS), BED_NEXT = Math.round(BED_FIT.intercept + BED_FIT.slope * 5);
+// heart disease (1) among ten smokers and ten non-smokers: the risks in % and their ratio are computed by riskBars
+const SMOKERS = [0, 1, 0, 0, 1, 0, 0, 0, 1, 0], NONSMOKERS = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+// a rapid test on six sick and six healthy people: '+' = the test says sick
+const TEST_SICK = ['+', '+', '+', '+', '−', '+'], TEST_WELL = ['−', '−', '+', '−', '−', '−'];
+// one patient's health score over ten days: worse, then recovery
+const COURSE = [70, 62, 50, 41, 36, 40, 50, 61, 70, 76, 80];
+// the wall chart's temperatures and the last reading on each bed's chart
+const WALL = [37.2, 37.6, 38.3, 38.1, 37.7, 37.4, 37.0, 36.9], BEDT = [37.4, 38.1, 36.9];
+
+/* ---------- small helpers ---------- */
+const rmp = (t, a, b) => (t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a));
+const hold = (t, a, b, f = .4) => rmp(t, a, a + f) * (1 - rmp(t, b - f, b));
+const ease = k => k * k * (3 - 2 * k);
+const fx1 = v => (Math.round(v * 10) / 10).toString();
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, weight: 700, anchor: 'middle', ...o, o: 0 }); show(e, t0, .4); return e; };
+const lbl = (p, str, x, y, o = {}) => T(p, str, { x, y, weight: 700, anchor: 'middle', size: 24, ...o });
+const rbox = (g, x, y, w, hh, { fill = SC.card, stroke = SC.cardEdge, sw = 3, rx = 18, dash } = {}) => mk('rect', { x, y, width: w, height: hh, rx, fill, stroke, 'stroke-width': sw, ...(dash ? { 'stroke-dasharray': dash } : {}) }, g);
+const pline = (g, d, stroke, w = 4, extra = {}) => path(g, d, { stroke, 'stroke-width': w, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...extra });
+// a static arrow from (x1, y1) to (x2, y2)
+function pArrow(g, x1, y1, x2, y2, { color = SC.dim, w = 4, head = 16, dash } = {}) {
+  const a = Math.atan2(y2 - y1, x2 - x1), bx = x2 - Math.cos(a) * head, by = y2 - Math.sin(a) * head;
+  pline(g, `M${fx1(x1)} ${fx1(y1)}L${fx1(bx)} ${fx1(by)}`, color, w, dash ? { 'stroke-dasharray': dash, 'stroke-linecap': 'butt' } : {});
+  const n = [-Math.sin(a), Math.cos(a)];
+  path(g, `M${fx1(x2)} ${fx1(y2)}L${fx1(bx + n[0] * head * .6)} ${fx1(by + n[1] * head * .6)}L${fx1(bx - n[0] * head * .6)} ${fx1(by - n[1] * head * .6)}Z`, { fill: color });
+}
+// a line from a to b drawn to fraction k (set every frame)
+const segTo = (e, [x1, y1], [x2, y2], k) => skD(e, k > .002 ? `M${fx1(x1)} ${fx1(y1)}L${fx1(x1 + (x2 - x1) * k)} ${fx1(y1 + (y2 - y1) * k)}` : 'M0 0');
+// a polyline drawn to fraction k of its length; returns the tip
+function partialPts(pts, k) {
+  const L = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); L.push(d); tot += d; }
+  let rem = tot * Math.max(0, Math.min(1, k)); const out1 = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    if (rem >= L[i - 1]) { out1.push(pts[i]); rem -= L[i - 1]; continue; }
+    const f = L[i - 1] ? rem / L[i - 1] : 0; out1.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f]); break;
+  }
+  return out1;
+}
+const polyD = pts => 'M' + pts.map(q => fx1(q[0]) + ' ' + fx1(q[1])).join('L');
+// small marks: a green tick, a red cross
+const tickMark = (g, x, y, r = 13) => pline(g, `M${x - r} ${y}L${x - r * .3} ${y + r * .7}L${x + r} ${y - r * .8}`, SC.good, 5);
+const crossMark = (g, x, y, r = 11) => pline(g, `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`, SC.bad, 5);
+// the statistics map as a thumbnail in the top-left corner, and a heading beside it
+function mapThumb(p) { const g = G(p, { x: 150, y: 80, s: .17 }); statsMap(g); return g; }
+const heading = (p, str, color = COL.chalk) => say(p, str, 300, 94, .2, { size: 34, anchor: 'start', weight: 800, fill: color });
+
+/* ---------- pictures used in more than one beat ---------- */
+// beds in use each winter as bars, the dashed trend through them and the forecast for next winter (or a "?");
+// origin at the base line's centre. .set(kBars, kTrend, kNext)
+function bedBars(p, { x = 0, y = 0, s = 1, o = 1, ask = false } = {}) {
+  const g = G(p, { x, y, s, o }), sc = 5.4, bx = i => -170 + i * 85, top = v => -v * sc;
+  pline(g, 'M-215 0H215', SC.ink, 3);
+  const bars = BEDS.map((v, i) => path(g, 'M0 0', { fill: CRS }));
+  const vals = BEDS.map((v, i) => T(g, String(v), { x: bx(i), y: top(v) - 12, size: 22, weight: 800, anchor: 'middle', o: 0 }));
+  ['winter 1', 'winter 2', 'winter 3', 'winter 4', 'next'].forEach((c, i) => T(g, c, { x: bx(i), y: 30, size: 18, weight: 700, fill: SC.dim, anchor: 'middle' }));
+  const trend = pline(g, 'M0 0', C7, 3, { 'stroke-dasharray': '9 7', 'stroke-linecap': 'butt' });
+  const fit = i => BED_FIT.intercept + BED_FIT.slope * (i + 1);
+  const nx = G(g, { o: 0 });
+  rbox(nx, bx(4) - 28, top(BED_NEXT), 56, BED_NEXT * sc, { fill: 'none', stroke: C7, sw: 3, rx: 4, dash: '8 6' });
+  T(nx, ask ? '?' : '≈ ' + BED_NEXT, { x: bx(4), y: top(BED_NEXT) - 12, size: ask ? 40 : 22, weight: 800, fill: C7, anchor: 'middle' });
+  return Object.assign(g, {
+    set(kb, kt, kn) {
+      BEDS.forEach((v, i) => { const e = ease(rmp(kb * 5 - i, 0, 1.5) / 1); const hh = v * sc * Math.min(1, e); skD(bars[i], hh > .5 ? `M${bx(i) - 28} 0V${fx1(-hh)}H${bx(i) + 28}V0Z` : 'M0 0'); skO(vals[i], rmp(e, .8, 1)); });
+      const a = [bx(0), top(fit(0))], b = [bx(4), top(fit(4))];
+      segTo(trend, a, b, kt); skO(trend, kt > 0 ? 1 : 0); skO(nx, kn);
+      return g;
+    },
+  });
+}
+// two drugs: how well they work and their side effects (no numbers: bars only); origin at the centre
+function pillBars(p, { x = 0, y = 0, s = 1, o = 1 } = {}) {
+  const g = G(p, { x, y, s, o }), CA = SC.series[1], CB = SC.series[0];
+  statIcon(g, 'pill', { x: -150, y: -200, size: 54, color: CA }); T(g, 'drug A', { x: -112, y: -191, size: 24, weight: 800, fill: CA });
+  statIcon(g, 'pill', { x: 70, y: -200, size: 54, color: CB }); T(g, 'drug B', { x: 108, y: -191, size: 24, weight: 800, fill: CB });
+  pline(g, 'M-280 140H-40M40 140H280', SC.ink, 3);
+  const B = [[-200, 120, CA], [-120, 190, CB], [120, 60, CA], [200, 125, CB]];
+  const bars = B.map(([bx, hh, c]) => path(g, 'M0 0', { fill: c }));
+  T(g, 'how well it works', { x: -160, y: 176, size: 21, weight: 700, fill: SC.dim, anchor: 'middle' });
+  T(g, 'side effects', { x: 160, y: 176, size: 21, weight: 700, fill: SC.dim, anchor: 'middle' });
+  return Object.assign(g, {
+    set(k1, k2) { B.forEach(([bx, hh], i) => { const k = ease(Math.min(1, i < 2 ? k1 : k2)), v = hh * k; skD(bars[i], v > .5 ? `M${bx - 32} 140V${fx1(140 - v)}H${bx + 32}V140Z` : 'M0 0'); }); return g; },
+  });
+}
+// a rapid test's calls on six sick and six healthy people; origin at the centre of the two rows.
+// .set(kTokens, kCalls) calls (badge, then a tick or a cross) run left to right, sick row first
+function testRows(p, { x = 0, y = 0, s = 1, o = 1, sp = 95, h0 = 70 } = {}) {
+  const g = G(p, { x, y, s, o }), rows = [[TEST_SICK, -90, 'pink', '+', 'sick'], [TEST_WELL, 90, 'cream', '−', 'healthy']], items = [];
+  rows.forEach(([res, ry, look, truth, name]) => {
+    T(g, name, { x: -2.5 * sp - 70, y: ry + 8, size: 26, weight: 800, anchor: 'end', fill: look === 'pink' ? SC.nominal : SC.ink });
+    res.forEach((r, i) => {
+      const tx = (i - 2.5) * sp, tok = personToken(g, { x: tx, y: ry, h: h0 }); tok.look(look, 1);
+      const bd = G(g, { x: tx + h0 * .42, y: ry - h0 * .45, o: 0 });
+      mk('circle', { r: 17, fill: SC.card, stroke: r === '+' ? SC.nominal : SC.ink, 'stroke-width': 3 }, bd);
+      T(bd, r, { y: 9, size: 26, weight: 900, anchor: 'middle', fill: r === '+' ? SC.nominal : SC.ink });
+      const mkG = G(g, { o: 0 }); (r === truth ? tickMark : crossMark)(mkG, tx, ry + h0 * .72);
+      items.push({ bd, mkG });
+    });
+  });
+  return Object.assign(g, {
+    set(kt, kc) { items.forEach(({ bd, mkG }, i) => { const u = kc * items.length - i; skO(bd, rmp(u, 0, .5)); skO(mkG, rmp(u, .5, 1)); }); return g; },
+  });
+}
+// one patient's course: health score over ten days, drawn to k, a token at the tip; origin at the axes' corner
+function courseLine(p, { x = 0, y = 0, s = 1, o = 1, w = 1000, hh = 340, token = true } = {}) {
+  const g = G(p, { x, y, s, o });
+  pline(g, `M0 ${-hh - 10}V0H${w + 10}`, SC.ink, 3);
+  T(g, 'health', { x: 12, y: -hh - 4, size: 22, weight: 700, fill: SC.dim });
+  T(g, 'days', { x: w, y: 34, size: 22, weight: 700, fill: SC.dim, anchor: 'end' });
+  const pts = COURSE.map((v, i) => [i * w / (COURSE.length - 1), -v / 100 * hh]);
+  const ln = pline(g, 'M0 0', SC.good, 6);
+  const tk = token ? personToken(g, { h: 50 }) : null;
+  return Object.assign(g, {
+    pts,
+    set(k) { const q = partialPts(pts, k), tip = q[q.length - 1]; skD(ln, k > 0 ? polyD(q) : 'M0 0'); if (tk) { skSet(tk, { x: tip[0], y: tip[1] - 40 }); skO(tk, k > 0 ? 1 : 0); } return g; },
+  });
+}
+// a doctor's question tested against the data; origin at the centre. .set(kBubble, kData, kVerdict, kLit)
+function hypoTest(p, { x = 0, y = 0, s = 1, o = 1 } = {}) {
+  const g = G(p, { x, y, s, o });
+  const bub = G(g, { o: 0 });
+  path(bub, 'M-210 -300H210Q226 -300 226 -284V-206Q226 -190 210 -190H-40L-70 -160L-74 -190H-210Q-226 -190 -226 -206V-284Q-226 -300 -210 -300Z', { fill: SC.card, stroke: C7, 'stroke-width': 3 });
+  T(bub, 'Does the new drug lower', { y: -253, size: 25, weight: 800, anchor: 'middle' });
+  T(bub, 'blood pressure?', { y: -217, size: 25, weight: 800, anchor: 'middle' });
+  const dat = G(g, { o: 0 });
+  pArrow(dat, 0, -150, 0, -104, { color: SC.dim });
+  const DRUG = [128, 124, 131, 119, 126, 122, 129, 121, 125, 127], PLAC = [134, 138, 131, 140, 136, 133, 139, 135, 137, 132];
+  const ax = v => -170 + (v - 115) / 30 * 360;
+  [[DRUG, -60, 'drug', SC.series[1]], [PLAC, 10, 'placebo', SC.dim]].forEach(([vals, ry, name, c]) => {
+    T(dat, name, { x: -150, y: ry + 8, size: 21, weight: 700, anchor: 'end', fill: c });
+    vals.forEach((v, i) => mk('circle', { cx: fx1(ax(v)), cy: ry + (i % 2 ? -7 : 7), r: 8, fill: c }, dat));
+    pline(dat, `M${fx1(ax(sMean(vals)))} ${ry - 22}V${ry + 22}`, SC.mean, 4);
+  });
+  pline(dat, 'M-180 50H200', SC.faint, 2);
+  T(dat, 'blood pressure (mmHg) · orange = the mean', { y: 80, size: 18, weight: 600, fill: SC.dim, anchor: 'middle' });
+  const ver = G(g, { o: 0 });
+  pArrow(ver, 0, 100, 0, 146, { color: SC.dim });
+  T(ver, 'test it against the data', { x: 20, y: 132, size: 20, weight: 700, fill: SC.dim });
+  const yes = labelChip(ver, 'supported', { x: -115, y: 196, color: SC.good, size: 22 }).tick(1);
+  const no = labelChip(ver, 'not supported', { x: 125, y: 196, color: SC.bad, size: 22 }).cross(1);
+  return Object.assign(g, { set(kb, kd, kv, kl) { skO(bub, kb); skO(dat, kd); skO(ver, kv); yes.lit(kl); no.dim(kl); return g; } });
+}
+// 2,000 readings as dots that fall into a histogram, with the mean line, the SD bracket and the two numbers;
+// origin at the histogram's centre. .set(kDots, kFall, kMean, kSD)
+function volumeDemo(p, { x = 0, y = 0, s = 1, o = 1, w = 430, hh = 170, chips = true } = {}) {
+  const g = G(p, { x, y, s, o }), start = 80, wd = 10;
+  const hist = histogram(g, { values: BP, start, width: wd, w, h: hh, color: SC.quantitative });
+  const tb = hist.table()[0], xmin = start - wd, xmax = tb.edges[tb.edges.length - 1] + wd, px = v => -w / 2 + (v - xmin) / (xmax - xmin) * w;
+  const top = -hh / 2;
+  const dots = G(g, { o: 0 }), dIn = G(dots);
+  let d = '';
+  BP.forEach((v, i) => { const cx = px(v) + (sHash(i, 7) - .5) * 9, cy = top - 250 + sHash(i, 9) * 180; d += `M${fx1(cx - 1.6)} ${fx1(cy)}h3.2v3.2h-3.2z`; });
+  path(dIn, d, { fill: SC.dim });
+  const cnt = T(g, sFmt(BP.length) + ' readings', { y: top - 268, size: 24, weight: 800, anchor: 'middle', fill: SC.ink, o: 0 });
+  const meanL = pline(g, `M${fx1(px(BP_MEAN))} ${hh / 2}V${top - 6}`, SC.mean, 5); put(meanL, { o: 0 });
+  const sdL = G(g, { o: 0 }), sl = px(BP_MEAN - BP_SD), sr = px(BP_MEAN + BP_SD);
+  pline(sdL, `M${fx1(sl)} ${top - 4}V${top - 22}H${fx1(sr)}V${top - 4}`, SC.sd, 4);
+  let mc = null, sc2 = null;
+  if (chips) {
+    mc = labelChip(g, `mean = ${sFmt(BP_MEAN, 0)} mmHg`, { x: -110, y: hh / 2 + 120, color: SC.mean, size: 22, o: 0 });
+    sc2 = labelChip(g, `SD = ${sFmt(BP_SD, 0)} mmHg`, { x: 130, y: hh / 2 + 120, color: SC.sd, size: 22, o: 0 });
+  }
+  T(g, 'mmHg', { x: w / 2 + 20, y: hh / 2 + 34, size: 18, weight: 700, fill: SC.dim });
+  return Object.assign(g, {
+    hist,
+    set(kd, kf, km, ks) {
+      skO(dots, kd * (1 - rmp(kf, .5, 1))); skO(cnt, kd); skSet(dIn, { x: .001, y: 230 * ease(kf) });
+      hist.grow(rmp(kf, .2, 1)); skO(hist, kd > 0 ? 1 : 0);
+      skO(meanL, km); skO(sdL, ks); if (mc) { skO(mc, km); skO(sc2, ks); }
+      return g;
+    },
+  });
+}
+// a gauge whose needle rises to k of the way; origin at the dial's centre
+function healthGauge(p, { x = 0, y = 0, s = 1, o = 1, r = 160 } = {}) {
+  const g = G(p, { x, y, s, o }), arc = (a0, a1, c) => {
+    const P0 = [Math.cos(a0) * r, Math.sin(a0) * r], P1 = [Math.cos(a1) * r, Math.sin(a1) * r];
+    pline(g, `M${fx1(P0[0])} ${fx1(P0[1])}A${r} ${r} 0 0 1 ${fx1(P1[0])} ${fx1(P1[1])}`, c, 26, { 'stroke-linecap': 'butt' });
+  };
+  arc(Math.PI, Math.PI * 1.33, SC.bad); arc(Math.PI * 1.34, Math.PI * 1.66, SC.mode); arc(Math.PI * 1.67, Math.PI * 2, SC.good);
+  T(g, 'low', { x: -r, y: 42, size: 20, weight: 700, fill: SC.dim, anchor: 'middle' });
+  T(g, 'high', { x: r, y: 42, size: 20, weight: 700, fill: SC.dim, anchor: 'middle' });
+  const nd = pline(g, 'M0 0', SC.ink, 7); mk('circle', { r: 13, fill: SC.ink }, g);
+  return Object.assign(g, { set(k) { const a = Math.PI * (1 + .78 * k); skD(nd, `M0 0L${fx1(Math.cos(a) * (r - 30))} ${fx1(Math.sin(a) * (r - 30))}`); return g; } });
+}
+// a health plan: a page with a small chart and an "evidence" seal; origin at its centre
+function policyPage(p, { x = 0, y = 0, s = 1, o = 1, title = 'Health plan' } = {}) {
+  const g = G(p, { x, y, s, o });
+  rbox(g, -150, -200, 300, 400, { fill: SC.paper, stroke: SC.sheet, rx: 10 });
+  T(g, title, { y: -148, size: 28, weight: 800, fill: SC.board, anchor: 'middle' });
+  pline(g, 'M-110 -110H110M-110 -82H70', '#a8a498', 6);
+  pline(g, 'M-100 60V-50M-100 60H100', '#4a5a70', 3);
+  [[-70, 50, CRS], [-20, 85, CRS], [30, 70, CRS], [80, 100, C7]].forEach(([bx, hh, c]) => rbox(g, bx - 16, 60 - hh, 32, hh, { fill: c, stroke: 'none', sw: 0, rx: 3 }));
+  const seal = G(g, { x: 80, y: 140 });
+  mk('circle', { r: 46, fill: C7, stroke: '#b8902e', 'stroke-width': 4 }, seal);
+  T(seal, 'evidence', { y: 7, size: 18, weight: 900, fill: SC.board, anchor: 'middle' });
+  return g;
+}
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A hospital ward and the statistics map', (m, D) => {
+  const p = panel(0), tW = m('ward'), tF = m('files'), tM = m('map'), tQ = m('why');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const room = G(W, { o: 0 }); show(room, tW - .3, .6); hide(room, tM + .7, .7);
+  mk('rect', { x: 1400, y: 0, width: 200, height: 468, fill: SC.wall }, room);
+  mk('rect', { x: 1400, y: 468, width: 200, height: 432, fill: SC.floor }, room);
+  pline(room, 'M1400 468H1600', SC.cardEdge, 4);
+  const wd = ward(room, { x: 700, y: 450, w: 1400, beds: 3, windows: 2 });
+  // the thermometer chart on the wall
+  const ch = G(room, { x: 700, y: 180 });
+  rbox(ch, -150, -100, 300, 200, { fill: SC.paper, stroke: SC.wood, sw: 8, rx: 8 });
+  pline(ch, 'M-120 -76V76H128', '#4a5a70', 3);
+  const WP = WALL.map((v, i) => [-104 + i * 32, 60 - (v - 36.6) / 2 * 140]);
+  const wl = pline(ch, polyD(WP), SC.outlier, 4); put(wl, { d: 0 }); draw(wl, tW + 1.6, 2);
+  statIcon(room, 'thermometer', { x: 900, y: 180, size: 84, color: SC.outlier });
+  // the cabinet of patient files
+  const cab = filingCabinet(room, { x: 1500, y: 562, s: .8 });
+  // a number on each bed's chart and on the file stack
+  const tags = BEDT.map((v, i) => { const [cx, cy] = wd.chart(i); return { at: [cx, cy - 58], text: sFmt(v, 1) + ' °C', t0: tF + .6 + .55 * i }; });
+  tags.push({ at: [1500, 360], text: `BP ${BP[0]} mmHg`, t0: tF + 2.4 });
+  const tagEls = tags.map(({ at, text, t0 }) => {
+    const g = G(room, { x: at[0], y: at[1], o: 0 }), tw0 = text.length * 12 + 26;
+    rbox(g, -tw0 / 2, -20, tw0, 40, { fill: SC.card, stroke: SC.sample, sw: 2.5, rx: 20 });
+    T(g, text, { y: 8, size: 21, weight: 800, fill: SC.sample, anchor: 'middle' });
+    return { g, at, t0 };
+  });
+  // the title
+  const ttl = G(p, { o: 0, y: 20 });
+  T(ttl, 'BIOSTATISTICS · CHAPTER 1 · LESSON 3', { x: 800, y: 330, size: 22, fill: COL.dim, weight: 600, anchor: 'middle' });
+  T(ttl, 'Why biostatistics', { x: 800, y: 420, size: 62, weight: 800, anchor: 'middle' });
+  T(ttl, 'matters in medicine', { x: 800, y: 495, size: 62, weight: 800, anchor: 'middle' });
+  tw(ttl, { o: 1, y: 0 }, .2, 1, out); hide(ttl, tW - .4, .4);
+  // push into the wall chart; the statistics map takes its place
+  cam.to({ x: 700, y: 180, z: 2.4 }, tM - .2, 1.5);
+  const mg = G(p, { x: 800, y: 392, s: .84, o: 0 }); show(mg, tM + .5, .6);
+  const map = statsMap(mg);
+  const qg = G(p, { o: 0 }); show(qg, tQ + .3, .5);
+  mk('circle', { cx: 470, cy: 762, r: 46, fill: C7 }, qg);
+  T(qg, '?', { x: 470, y: 782, size: 60, weight: 900, fill: SC.board, anchor: 'middle' });
+  T(qg, 'What is it all for?', { x: 540, y: 782, size: 52, weight: 800 });
+  say(p, 'Why does a doctor need statistics at all?', 800, 852, 26.4, { size: 28, fill: COL.dim, weight: 600 });
+  clockRun(t => {
+    wd.fill(rmp(t, tW - .2, tW + 2.2));
+    cab.files(rmp(t, tF, tF + .6)).open(0, rmp(t, tF + .2, tF + 1) * (1 - rmp(t, tF + 3.2, tF + 3.8)));
+    tagEls.forEach(({ g, at, t0 }) => { const k = rmp(t, t0, t0 + .4); skSet(g, { x: at[0], y: at[1] + 16 * (1 - ease(k)) }); skO(g, k); });
+    map.build(rmp(t, tM + .4, tM + 6.6));
+    map.states({}, rmp(t, tQ, tQ + .6), 'dim');
+  }, D);
+}],
+
+/* ---------- seven ---------- */
+['seven', 'Seven general uses', (m, D) => {
+  const p = panel(0), TU = [1, 2, 3, 4, 5, 6, 7].map(i => m('u' + i));
+  mapThumb(p); heading(p, 'Seven general uses of statistics', C7);
+  const USES = [['Presents facts', 'summarised, in numbers'], ['Reduces the data', 'reduces the volume of data'], ['Comparison', 'facilitates comparison'],
+    ['Hypotheses', 'formulating and testing them'], ['Prediction, planning', 'administration and evaluation'], ['Policies', 'formulating suitable policies'],
+    ['Standard of health', 'measuring a community’s health']];
+  const cards = USES.map(([title, line], i) => ({ c: noteCard(p, { w: 460, num: i + 1, title, lines: [line], color: C7, size: 25, o: 0 }), x: i % 2 ? 750 : 270, y: 250 + Math.floor(i / 2) * 140 }));
+  const pnl = G(p, { o: 0 }); show(pnl, .3, .5);
+  rbox(pnl, 1040, 150, 530, 690, { fill: '#0b1626', stroke: SC.faint });
+  const DG = USES.map(() => G(p, { o: 0 }));
+  // 1 a table and graphs
+  T(DG[0], 'the facts, summarised', { x: 1305, y: 210, size: 26, weight: 800, fill: C7, anchor: 'middle' });
+  const tab = dataTable(DG[0], { x: 1305, y: 330, cols: [{ title: 'Ward', w: 130 }, { title: 'Admissions', w: 170 }, { title: 'Deaths', w: 130 }], rows: WARDS.map(w => [w.name, w.adm, w.deaths]) });
+  const icons = G(DG[0], { o: 0 });
+  graphIcon(icons, 'bar', { x: 1215, y: 545, w: 150, h: 110 }); graphIcon(icons, 'pie', { x: 1395, y: 545, w: 150, h: 110 });
+  T(icons, 'tables and graphs show the situation', { x: 1305, y: 670, size: 21, weight: 700, fill: SC.dim, anchor: 'middle' });
+  T(icons, 'plainly, in numbers', { x: 1305, y: 700, size: 21, weight: 700, fill: SC.dim, anchor: 'middle' });
+  // 2 2,000 readings → one mean and one SD
+  const vol = volumeDemo(DG[1], { x: 1305, y: 545 });
+  // 3 two wards' death rates
+  T(DG[2], 'deaths per 100 admissions', { x: 1305, y: 210, size: 24, weight: 800, fill: C7, anchor: 'middle' });
+  const bc = barChart(DG[2], { x: 1330, y: 440, cats: WARDS.map(w => w.name), values: RATES, w: 320, h: 300, color: SC.series[1], dp: 1 });
+  WARDS.forEach((w, i) => T(DG[2], `${w.name.slice(-1)}: ${w.deaths} ÷ ${w.adm} × 100 = ${sFmt(RATES[i], 1)}`, { x: 1305, y: 680 + i * 36, size: 22, weight: 700, anchor: 'middle', font: MATH }));
+  const same = T(DG[2], 'same measure for both', { x: 1305, y: 790, size: 24, weight: 800, fill: C7, anchor: 'middle', o: 0 });
+  // 4 a hypothesis tested
+  const hyp = hypoTest(DG[3], { x: 1305, y: 520 });
+  // 5 a bed forecast
+  T(DG[4], 'beds in use each winter', { x: 1305, y: 210, size: 24, weight: 800, fill: C7, anchor: 'middle' });
+  const beds = bedBars(DG[4], { x: 1305, y: 610 });
+  const plan = G(DG[4], { o: 0 });
+  statIcon(plan, 'bed', { x: 1160, y: 740, size: 60, color: CRS }); personToken(plan, { x: 1240, y: 740, h: 50 });
+  T(plan, 'plan beds and nurses', { x: 1280, y: 750, size: 23, weight: 700 });
+  // 6 a health plan with evidence
+  T(DG[5], 'a health policy', { x: 1305, y: 210, size: 24, weight: 800, fill: C7, anchor: 'middle' });
+  policyPage(DG[5], { x: 1305, y: 480 });
+  T(DG[5], 'evidence behind it', { x: 1305, y: 740, size: 24, weight: 800, fill: C7, anchor: 'middle' });
+  // 7 the health of a community
+  T(DG[6], 'the health of a community', { x: 1305, y: 200, size: 24, weight: 800, fill: C7, anchor: 'middle' });
+  const gauge = healthGauge(DG[6], { x: 1305, y: 500 });
+  const bw = labelChip(DG[6], 'birth weights', { x: 1190, y: 650, color: C7, o: 0 }), ll = labelChip(DG[6], 'how long people live', { x: 1395, y: 715, color: C7, o: 0 });
+  statIcon(DG[6], 'family', { x: 1305, y: 272, size: 70, color: CRS });
+  clockRun(t => {
+    cards.forEach(({ c, x, y }, i) => {
+      const k = rmp(t, TU[i] - .1, TU[i] + .35), nx = TU[i + 1] ?? D + 9;
+      skSet(c, { x, y: y + 18 * (1 - ease(k)) }); skO(c, k);
+      c.glow(rmp(t, TU[i], TU[i] + .4) * (1 - rmp(t, nx - .2, nx + .2))); c.dim(.82 * rmp(t, nx - .2, nx + .4));
+    });
+    DG.forEach((g, i) => { const nx = TU[i + 1]; skO(g, rmp(t, TU[i] + .15, TU[i] + .55) * (nx ? 1 - rmp(t, nx - .45, nx - .05) : 1)); });
+    tab.rows(rmp(t, TU[0] + .4, TU[0] + 1.6)); skO(icons, rmp(t, TU[0] + 2.2, TU[0] + 2.7));
+    vol.set(rmp(t, TU[1] + .4, TU[1] + .9), rmp(t, 11.7, 13.1), rmp(t, 13.3, 13.7), rmp(t, 14.2, 14.6));
+    bc.grow(rmp(t, TU[2] + .5, TU[2] + 2)).values(rmp(t, TU[2] + 2, TU[2] + 2.4)); skO(same, rmp(t, 21, 21.4));
+    hyp.set(rmp(t, TU[3] + .4, TU[3] + .8), rmp(t, 29.6, 30.1), rmp(t, 31.6, 32.1), rmp(t, 33.2, 33.8));
+    beds.set(rmp(t, TU[4] + .4, TU[4] + 2.4), rmp(t, TU[4] + 2.8, TU[4] + 3.8), rmp(t, 39.6, 40.1)); skO(plan, rmp(t, 41.2, 41.6));
+    gauge.set(ease(rmp(t, TU[6] + .6, TU[6] + 2.6)));
+    skO(bw, rmp(t, 52.6, 53)); skO(ll, rmp(t, 54, 54.4));
+  }, D);
+}],
+
+/* ---------- reasons ---------- */
+['reasons', 'Five reasons it matters in the medical field', (m, D) => {
+  const p = panel(0), TR = [1, 2, 3, 4, 5].map(i => m('r' + i));
+  mapThumb(p); heading(p, 'Five reasons it matters in the medical field', CRS);
+  const HX = 800, HY = 500, HR = 95, NR = 285, NODE = 64;
+  const hub = G(p, { x: HX, y: HY, o: 0 }); show(hub, .4, .5);
+  mk('circle', { r: HR, fill: CRS, 'fill-opacity': .18, stroke: CRS, 'stroke-width': 4 }, hub);
+  T(hub, 'evidence', { y: 11, size: 32, weight: 800, anchor: 'middle' });
+  const RS = [['Improves decision making', 'evidence, not hunches'], ['Reduces bias', 'careful design, fair reading', 'limits bias: can’t remove all'],
+    ['Enhances patient safety', 'risks, outcomes, interventions'], ['Supports research', 'data → knowledge → treatments'], ['Resource allocation', 'beds, nurses and money:', 'where they help most']];
+  const LP = [[885, 200, 'start'], [1150, 395, 'start'], [1050, 718, 'start'], [550, 718, 'end'], [450, 395, 'end']];
+  const nodes = RS.map(([title, ...subs], i) => {
+    const a = (-90 + 72 * i) * Math.PI / 180, nx = HX + NR * Math.cos(a), ny = HY + NR * Math.sin(a);
+    const sp = pline(p, 'M0 0', CRS, 5);
+    const g = G(p, { x: nx, y: ny, o: 0 });
+    const halo = mk('circle', { r: NODE + 12, fill: CRS, 'fill-opacity': .22, stroke: CRS, 'stroke-width': 3 }, g); put(halo, { o: 0 });
+    mk('circle', { r: NODE, fill: SC.card, stroke: CRS, 'stroke-width': 4 }, g);
+    if (i === 0) { pline(g, 'M0 34V4L-22 -24M0 4L22 -24', SC.ink, 8); path(g, 'M-30 -34L-12 -28L-26 -16Z', { fill: SC.ink }); path(g, 'M30 -34L12 -28L26 -16Z', { fill: SC.ink }); }
+    else if (i === 1) { statIcon(g, 'target', { size: 92, color: SC.bad }); [[16, -16], [24, -8], [12, -24]].forEach(([cx, cy]) => mk('circle', { cx, cy, r: 5, fill: SC.board, stroke: SC.ink, 'stroke-width': 2 }, g)); }
+    else if (i === 2) statIcon(g, 'shield', { size: 90, color: SC.good });
+    else if (i === 3) { statIcon(g, 'flask', { x: -24, size: 52, color: CRS }); pline(g, 'M-2 0H8', SC.dim, 3); statIcon(g, 'bulb', { x: 26, size: 52, color: C7 }); }
+    else { statIcon(g, 'bed', { x: -16, y: 6, size: 62, color: CRS }); statIcon(g, 'coin', { x: 30, y: -22, size: 34, color: C7 }); }
+    const [lx, ly, anchor] = LP[i], lg = G(p, { o: 0 });
+    T(lg, title, { x: lx, y: ly, size: 30, weight: 800, anchor });
+    subs.forEach((s1, j) => T(lg, s1, { x: lx, y: ly + 34 + j * 28, size: 21, weight: 600, fill: j === 1 && i === 1 ? C7 : SC.dim, anchor }));
+    const ux = Math.cos(a), uy = Math.sin(a);
+    return { sp, g, halo, lg, a0: [HX + ux * (HR + 6), HY + uy * (HR + 6)], a1: [nx - ux * (NODE + 6), ny - uy * (NODE + 6)] };
+  });
+  clockRun(t => {
+    nodes.forEach(({ sp, g, halo, lg, a0, a1 }, i) => {
+      const t0 = TR[i], nx = TR[i + 1] ?? D + 9;
+      segTo(sp, a0, a1, ease(rmp(t, t0 - .1, t0 + .6))); skO(sp, t >= t0 - .1 ? 1 : 0);
+      skO(g, rmp(t, t0 + .3, t0 + .7)); skO(lg, rmp(t, t0 + .5, t0 + .9));
+      skO(halo, rmp(t, t0 + .5, t0 + .9) * (1 - rmp(t, nx - .2, nx + .2)));
+    });
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lbl(p, 'beds for next winter?', 320, 150, { size: 32, weight: 800, fill: CRS });
+  bedBars(p, { x: 330, y: 620, s: .95, ask: true }).set(1, 0, 1);
+  statIcon(p, 'calendar', { x: 320, y: 250, size: 70, color: CRS });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-plan', prompt: ['A hospital director uses last winter’s admissions to decide how many beds to open next winter. Which use of biostatistics is this?'],
+  build: choice([['presents facts'], ['prediction and planning'], ['formulating suitable policies'], ['measuring the standard of health']], 1,
+    'Right. Past numbers are used to look ahead and plan: prediction, planning and administration.',
+    ['A table of last winter’s admissions only presents the facts. Here the numbers are used to look ahead and decide.', null,
+      'Policies set rules or laws for a whole health system. This is one hospital planning its beds.',
+      'The standard of health describes a community’s health, such as birth weights or life expectancy.']),
+}], done) }],
+
+/* ---------- clinic ---------- */
+['clinic', 'Five uses in clinical practice', (m, D) => {
+  const p = panel(0), TC = ['dx', 'tx', 'risk', 'out', 'guide'].map(k => m(k));
+  mapThumb(p); heading(p, 'Five uses in clinical practice', CCL);
+  const X5 = [192, 496, 800, 1104, 1408];
+  const TABS = [['Diagnosis', 'and screening', 'strip'], ['Treatment', 'evaluation', 'pill'], ['Risk', 'assessment', 'cigarette'], ['Outcome', 'measurement', 'chart'], ['Guidelines', 'and protocols', 'checklist']];
+  const tabs = TABS.map(([title, line, icon], i) => ({ c: noteCard(p, { w: 290, icon, title, lines: [line], color: CCL, size: 25, o: 0 }), x: X5[i], y: 192 }));
+  const SG = TABS.map(() => G(p, { o: 0 }));
+  // diagnosis and screening
+  const tr = testRows(SG[0], { x: 600, y: 520 });
+  statIcon(SG[0], 'strip', { x: 470, y: 322, size: 70, color: CCL });
+  T(SG[0], 'a rapid test: + means “sick”', { x: 510, y: 332, size: 24, weight: 700 });
+  const nm = G(SG[0], { o: 0 });
+  rbox(nm, 1060, 300, 400, 330, { fill: '#0b1626', stroke: SC.faint });
+  T(nm, 'how accurate is the test?', { x: 1260, y: 345, size: 24, weight: 800, fill: CCL, anchor: 'middle' });
+  const names = ['sensitivity', 'specificity', 'predictive values'].map((n, i) => labelChip(nm, n, { x: 1260, y: 405 + i * 62, color: CCL, size: 23, o: 0 }));
+  const later = T(nm, 'names only: we meet them later', { x: 1260, y: 600, size: 20, weight: 700, fill: SC.dim, anchor: 'middle', o: 0 });
+  const good = T(SG[0], 'a good test finds the sick and clears the healthy', { x: 600, y: 800, size: 26, weight: 800, fill: SC.good, anchor: 'middle', o: 0 });
+  // treatment evaluation
+  const pb = pillBars(SG[1], { x: 800, y: 560, s: 1.1 });
+  // risk assessment
+  const RK = [[SMOKERS, 430, 'smokers'], [NONSMOKERS, 610, 'non-smokers']];
+  const toks = [];
+  RK.forEach(([arr, ry, name], r) => {
+    T(SG[2], name, { x: 262, y: ry - 50, size: 26, weight: 800 });
+    if (!r) statIcon(SG[2], 'cigarette', { x: 420, y: ry - 58, size: 54, color: SC.mean });
+    arr.forEach((v, i) => toks.push({ tk: personToken(SG[2], { x: 290 + i * 56, y: ry, h: 52 }), v, i, r }));
+  });
+  const leg = G(SG[2], { o: 0 });
+  personToken(leg, { x: 280, y: 730, h: 40 }).look('red', 1);
+  T(leg, '= heart disease', { x: 305, y: 740, size: 22, weight: 700, fill: SC.dim });
+  T(SG[2], 'heart disease (%)', { x: 1200, y: 360, size: 24, weight: 800, fill: CCL, anchor: 'middle' });
+  const rb = riskBars(SG[2], { x: 1200, y: 740, values: [sMean(NONSMOKERS) * 100, sMean(SMOKERS) * 100], labels: ['non-smokers', 'smokers'], colors: [SC.series[1], SC.mean], h: 240, bw: 110, gap: 110 });
+  // outcome measurement
+  const cl = courseLine(SG[3], { x: 330, y: 760, w: 940, hh: 380 });
+  const worse = T(SG[3], 'the disease progresses', { x: 560, y: 690, size: 24, weight: 800, fill: SC.bad, anchor: 'middle', o: 0 });
+  const recov = T(SG[3], 'recovery', { x: 1120, y: 420, size: 26, weight: 800, fill: SC.good, anchor: 'middle', o: 0 });
+  // guidelines and protocols
+  const studies = [0, 1, 2].map(i => {
+    const g = G(SG[4], { x: 380 + i * 30, y: 410 + i * 110, o: 0 });
+    rbox(g, -110, -48, 220, 96, { fill: SC.paper, stroke: SC.sheet, rx: 8 });
+    T(g, 'study ' + (i + 1), { x: -92, y: -12, size: 22, weight: 800, fill: SC.board });
+    pline(g, 'M-92 10H20M-92 30H0', '#a8a498', 5);
+    [[45, 26], [65, 40], [85, 32]].forEach(([bx, hh]) => rbox(g, bx - 7, 38 - hh, 14, hh, { fill: CRS, stroke: 'none', sw: 0, rx: 2 }));
+    return g;
+  });
+  const arr = G(SG[4], { o: 0 }); pArrow(arr, 640, 520, 860, 520, { color: SC.dim, w: 5 });
+  T(arr, 'data', { x: 750, y: 500, size: 22, weight: 700, fill: SC.dim, anchor: 'middle' });
+  const prot = G(SG[4], { o: 0 });
+  statIcon(prot, 'checklist', { x: 1040, y: 510, size: 210, color: SC.good });
+  T(prot, 'protocol', { x: 1040, y: 670, size: 30, weight: 800, anchor: 'middle' });
+  const behind = T(SG[4], 'a study with numbers stands behind it', { x: 800, y: 790, size: 28, weight: 800, fill: CCL, anchor: 'middle', o: 0 });
+  clockRun(t => {
+    tabs.forEach(({ c, x, y }, i) => {
+      const k = rmp(t, TC[i] - .1, TC[i] + .35), nx = TC[i + 1] ?? D + 9;
+      skSet(c, { x, y: y + 18 * (1 - ease(k)) }); skO(c, k);
+      c.glow(rmp(t, TC[i], TC[i] + .4) * (1 - rmp(t, nx - .2, nx + .2))); c.dim(.7 * rmp(t, nx - .2, nx + .4));
+    });
+    SG.forEach((g, i) => { const nx = TC[i + 1]; skO(g, rmp(t, TC[i] + .15, TC[i] + .55) * (nx ? 1 - rmp(t, nx - .45, nx - .05) : 1)); });
+    tr.set(1, rmp(t, 5.6, 8.2)); skO(nm, rmp(t, 8.6, 9));
+    names.forEach((c, i) => { skO(c, rmp(t, 9.6 + 1.2 * i, 10 + 1.2 * i)); c.dash(rmp(t, 13.2, 13.4)); });
+    skO(later, rmp(t, 13.3, 13.7)); skO(good, rmp(t, 16.6, 17));
+    pb.set(rmp(t, 21.2, 22.4), rmp(t, 22.6, 23.8));
+    toks.forEach(({ tk, v, i, r }) => { const k0 = 26.4 + .08 * (i + 10 * r); tk.look('red', v ? rmp(t, k0, k0 + .4) : 0); tk.ring(v ? rmp(t, k0, k0 + .4) : 0); });
+    skO(leg, rmp(t, 26.6, 27)); rb.grow(rmp(t, 27.6, 28.8)).ratio(rmp(t, 28.9, 29.3));
+    cl.set(rmp(t, TC[3] + .4, TC[3] + 4.4)); skO(worse, rmp(t, TC[3] + 1.6, TC[3] + 2)); skO(recov, rmp(t, TC[3] + 3.6, TC[3] + 4));
+    studies.forEach((g, i) => skO(g, rmp(t, 36.6 + .5 * i, 37 + .5 * i)));
+    skO(arr, rmp(t, 38.6, 39)); skO(prot, rmp(t, 39.2, 39.7)); skO(behind, rmp(t, 40.8, 41.2));
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lbl(p, 'drug A or drug B?', 320, 150, { size: 32, weight: 800, fill: CCL });
+  pillBars(p, { x: 320, y: 520, s: .88 }).set(1, 1);
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-tx', prompt: ['A study compares how well, and how safely, two blood pressure drugs work. Which clinical use is this?'],
+  build: choice([['diagnosis and screening'], ['risk assessment'], ['treatment evaluation'], ['outcome measurement']], 2,
+    'Right. Comparing the effect and the safety of two treatments is treatment evaluation.',
+    ['Diagnosis and screening judges a test: how well it finds the sick and clears the healthy.',
+      'Risk assessment looks for risk factors, such as smoking, and puts a number on them.', null,
+      'Outcome measurement follows how a disease progresses and how patients recover.']),
+}], done) }],
+
+/* ---------- edu ---------- */
+['edu', 'Education and healthcare', (m, D) => {
+  const p = panel(0), TE = ['tr', 'ql', 'mg', 'po', 'inn'].map(k => m(k));
+  mapThumb(p); heading(p, 'Beyond the bedside: education and healthcare', CED);
+  const X5 = [192, 496, 800, 1104, 1408];
+  const ED = [['cap', 'Training and', 'education', ['critical thinking', 'research methods', 'evidence-based', 'medicine']],
+    ['chart', 'Quality', 'improvement', ['finds gaps in', 'healthcare services,', 'measures progress']],
+    ['calendar', 'Healthcare', 'management', ['decision making,', 'planning, performance', 'evaluation']],
+    ['gavel', 'Policy and', 'regulation', ['evidence for laws,', 'standards and', 'guidelines']],
+    ['bulb', 'Innovation and', 'future research', ['new tools, models', 'and technologies']]];
+  const cards = ED.map(([icon, t1, t2, lines], i) => {
+    const g = G(p, { x: X5[i], y: 0, o: 0 });
+    const halo = rbox(g, -153, 167, 306, 686, { fill: CED, stroke: CED, sw: 3, rx: 26 }); put(halo, { o: 0 }); halo.setAttribute('fill-opacity', '.16');
+    const body = G(g);
+    rbox(body, -144, 176, 288, 668, { fill: SC.card, stroke: SC.cardEdge, sw: 2.5 });
+    mk('rect', { x: -132, y: 188, width: 264, height: 8, rx: 4, fill: CED }, body);
+    statIcon(body, icon, { y: 265, size: 84, color: CED });
+    T(body, t1, { y: 372, size: 27, weight: 800, anchor: 'middle' }); T(body, t2, { y: 404, size: 27, weight: 800, anchor: 'middle' });
+    lines.forEach((ln, j) => T(body, ln, { y: 450 + j * 28, size: 20, weight: 600, fill: SC.dim, anchor: 'middle' }));
+    return { g, halo, body };
+  });
+  // the pictures at the foot of each card
+  const pic = cards.map(({ g }) => G(g, { o: 0 }));
+  statIcon(pic[0], 'book', { x: -50, y: 720, size: 74, color: CED }); statIcon(pic[0], 'speech', { x: 50, y: 690, size: 62, color: C7 });
+  T(pic[0], 'why?', { x: 50, y: 694, size: 17, weight: 900, fill: SC.board, anchor: 'middle' });
+  // quality: monthly scores below a target; the gap closes month by month
+  const QS = [70, 82, 95, 112], target = 120, qb = QS.map(() => path(pic[1], 'M0 0', { fill: CRS }));
+  pline(pic[1], 'M-110 790H110', SC.ink, 3);
+  pline(pic[1], `M-110 ${790 - target}H110`, C7, 3, { 'stroke-dasharray': '8 6', 'stroke-linecap': 'butt' });
+  T(pic[1], 'target', { x: 110, y: 790 - target - 10, size: 17, weight: 700, fill: C7, anchor: 'end' });
+  const gap = pline(pic[1], 'M0 0', SC.bad, 4);
+  statIcon(pic[2], 'calendar', { x: -62, y: 730, size: 74, color: CED });
+  [0, 1, 2].forEach(i => personToken(pic[2], { x: 22 + i * 40, y: 740, h: 50 }));
+  policyPage(pic[3], { x: 0, y: 730, s: .42, title: 'Standard' });
+  statIcon(pic[4], 'gear', { x: -78, y: 730, size: 56, color: C7 }); statIcon(pic[4], 'computer', { x: 0, y: 730, size: 60, color: CRS }); statIcon(pic[4], 'tablet', { x: 74, y: 730, size: 52, color: CCL });
+  clockRun(t => {
+    cards.forEach(({ g, halo, body }, i) => {
+      const t0 = TE[i], nx = TE[i + 1] ?? D + 9, k = rmp(t, t0 - .1, t0 + .35);
+      skSet(g, { x: X5[i], y: 22 * (1 - ease(k)) }); skO(g, k);
+      skO(halo, rmp(t, t0, t0 + .4) * (1 - rmp(t, nx - .2, nx + .2))); skO(body, 1 - .35 * rmp(t, nx - .2, nx + .4));
+      skO(pic[i], rmp(t, t0 + 1.4, t0 + 1.9));
+    });
+    const q = rmp(t, TE[1] + 1.8, TE[1] + 4.6) * 4;
+    QS.forEach((v, i) => { const hh = v * ease(rmp(q - i, 0, 1)); skD(qb[i], hh > .5 ? `M${-96 + i * 52} 790V${fx1(790 - hh)}H${-60 + i * 52}V790Z` : 'M0 0'); });
+    const last = Math.min(3, Math.floor(q)), lv = QS[last] * ease(rmp(q - last, 0, 1)), gx = -78 + last * 52;
+    skD(gap, q > 0 ? `M${gx} ${fx1(790 - target)}V${fx1(790 - Math.max(lv, 1))}` : 'M0 0'); skO(gap, q > 0 && lv < target - 1 ? 1 : 0);
+  }, D);
+}],
+
+/* ---------- sort ---------- */
+['sort', 'Sort the scenes', (m, D) => {
+  const p = panel(0), TS = ['s1', 's2', 's3', 's4'].map(k => m(k)), TD = [8.3, 15.2, 20.7, 26.5];
+  say(p, 'Four hospital scenes: which use?', 800, 90, .3, { size: 36, weight: 800 });
+  const SX = [230, 610, 990, 1370], SY = 300;
+  const BINS = [['reduces the volume', 'of data', C7], ['policy and', 'regulation', CED], ['facilitates', 'comparison', C7], ['prediction and', 'planning', C7], ['diagnosis and', 'screening', CCL]];
+  const X5 = [192, 496, 800, 1104, 1408], BY = 735, TO = [2, 0, 4, 1];
+  const bins = BINS.map(([a, b, c], i) => {
+    const g = G(p, { x: X5[i], y: BY, o: 0 }); show(g, .5 + .15 * i, .4);
+    const halo = rbox(g, -150, -110, 300, 220, { fill: c, stroke: c, sw: 3, rx: 24 }); halo.setAttribute('fill-opacity', '.16'); put(halo, { o: 0 });
+    rbox(g, -140, -100, 280, 200, { fill: '#0b1626', stroke: c, sw: 3, dash: '10 7' });
+    T(g, a, { y: 62, size: 21, weight: 800, fill: c, anchor: 'middle' }); T(g, b, { y: 88, size: 21, weight: 800, fill: c, anchor: 'middle' });
+    return { g, halo };
+  });
+  const scene = (i, f) => {
+    const g = G(p, { x: SX[i], y: SY, o: 0 }), body = G(g);
+    const glow = rbox(body, -178, -133, 356, 266, { fill: C7, stroke: C7, sw: 3, rx: 22 }); glow.setAttribute('fill-opacity', '.18'); put(glow, { o: 0 });
+    rbox(body, -170, -125, 340, 250, { fill: SC.card, stroke: SC.cardEdge, sw: 2.5 });
+    f(body);
+    return { g, glow };
+  };
+  const cap = (g, s1) => T(g, s1, { y: 105, size: 21, weight: 700, fill: SC.dim, anchor: 'middle' });
+  const miniWards = g => {
+    pline(g, 'M-90 60H90', SC.ink, 3);
+    RATES.forEach((r, i) => { const hh = r * 20; rbox(g, -60 + i * 80, 60 - hh, 50, hh, { fill: SC.series[1], stroke: 'none', sw: 0, rx: 3 }); T(g, sFmt(r, 1), { x: -35 + i * 80, y: 50 - hh, size: 20, weight: 800, anchor: 'middle' }); T(g, WARDS[i].name, { x: -35 + i * 80, y: 84, size: 17, weight: 700, fill: SC.dim, anchor: 'middle' }); });
+    T(g, 'deaths per 100 admissions', { y: -100, size: 18, weight: 700, fill: SC.dim, anchor: 'middle' });
+  };
+  const S4 = [
+    scene(0, g => { miniWards(g); }),
+    scene(1, g => {
+      personToken(g, { x: -110, y: -10, h: 90, prop: 'clipboard' }); statIcon(g, 'thermometer', { x: -50, y: -30, size: 60, color: SC.outlier });
+      let d = ''; for (let i = 0; i < 160; i++) d += `M${fx1(10 + sHash(i, 4) * 140)} ${fx1(-95 + sHash(i, 5) * 80)}h3v3h-3z`; path(g, d, { fill: SC.dim });
+      pArrow(g, 80, -6, 80, 18, { color: SC.dim, w: 3, head: 10 });
+      labelChip(g, `mean = ${sFmt(sMean(TEMPS), 1)} °C`, { x: 70, y: 48, color: SC.mean, size: 19 });
+      cap(g, sFmt(TEMPS.length) + ' temperatures');
+    }),
+    scene(2, g => {
+      statIcon(g, 'strip', { x: -120, y: -10, size: 90, color: CCL });
+      ['+', '−', '+', '−'].forEach((r, i) => { const x = -40 + i * 52; personToken(g, { x, y: -10, h: 54 }).look(i % 2 ? 'cream' : 'pink', 1); T(g, r, { x, y: -52, size: 24, weight: 900, fill: r === '+' ? SC.nominal : SC.ink, anchor: 'middle' }); });
+      T(g, 'how accurate is it?', { y: 60, size: 20, weight: 700, anchor: 'middle' });
+      cap(g, 'a new rapid test');
+    }),
+    scene(3, g => {
+      policyPage(g, { x: -60, y: -12, s: .48, title: 'Standard' });
+      statIcon(g, 'syringe', { x: 80, y: -20, size: 80, color: CRS });
+      cap(g, 'a vaccination standard');
+    }),
+  ];
+  // scene 1 shown faintly in a second bin: the same numbers serve planning too
+  const ghost = G(p, { x: X5[3], y: BY - 28, s: .42, o: 0 });
+  rbox(ghost, -170, -125, 340, 250, { fill: SC.card, stroke: C7, sw: 4, dash: '12 8' }); miniWards(ghost);
+  const also = T(p, 'the same numbers can serve more than one use', { x: 800, y: 520, size: 28, weight: 800, fill: C7, anchor: 'middle', o: 0 });
+  const alsoArr = G(p, { o: 0 }); pArrow(alsoArr, 880, 650, 1000, 650, { color: C7, w: 4, dash: '8 6' });
+  clockRun(t => {
+    S4.forEach(({ g, glow }, i) => {
+      const f = ease(rmp(t, TD[i], TD[i] + 1.1)), b = TO[i], x = SX[i] + (X5[b] - SX[i]) * f, y = SY + (BY - 28 - SY) * f - 70 * Math.sin(Math.PI * f);
+      skSet(g, { x, y, s: 1 - .58 * ease(rmp(t, TD[i], TD[i] + .7)) }); skO(g, rmp(t, .9 + .25 * i, 1.3 + .25 * i));
+      skO(glow, rmp(t, TS[i], TS[i] + .4) * (1 - rmp(t, TD[i] + .9, TD[i] + 1.2)));
+      skO(bins[b].halo, rmp(t, TD[i] + .9, TD[i] + 1.3) * (1 - rmp(t, TD[i] + 3, TD[i] + 3.5)));
+    });
+    skO(ghost, .8 * rmp(t, 28.9, 29.5)); skO(alsoArr, rmp(t, 28.9, 29.3)); skO(also, rmp(t, 29, 29.4));
+    skO(bins[3].halo, rmp(t, 29.2, 29.6));
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'Putting it together', (m, D) => {
+  const p = panel(0), t1 = m('w1'), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const mg = G(p, { x: 800, y: 420, s: .55 }); const map = statsMap(mg);
+  const tray = (x, y, w, hh, title, color) => { const g = G(p, { o: 0 }); rbox(g, x, y, w, hh, { fill: 'none', stroke: color, sw: 3, rx: 22 }); T(g, title, { x: x + 20, y: y - 10, size: 22, weight: 800, fill: color }); return g; };
+  const trays = [tray(70, 120, 1460, 96, 'seven general uses', C7), tray(410, 620, 780, 96, 'five reasons · the medical field', CRS),
+    tray(40, 270, 330, 330, 'clinical practice', CCL), tray(1230, 270, 330, 330, 'education and healthcare', CED)];
+  const row = (items, y, color, x0, x1) => { const ws = items.map(s1 => s1.length * 10.4 + 34), tot = ws.reduce((a, b) => a + b, 0), gap = (x1 - x0 - tot) / (items.length + 1); let x = x0 + gap; return items.map((s1, i) => { const c = labelChip(p, s1, { x: x + ws[i] / 2, y, color, size: 20, o: 0 }); x += ws[i] + gap; return c; }); };
+  const col = (items, x, color) => items.map((s1, i) => labelChip(p, s1, { x, y: 322 + i * 60, color, size: 19, o: 0 }));
+  const SEVEN = ['facts', 'less data', 'comparison', 'hypotheses', 'prediction and planning', 'policies', 'standard of health'];
+  const c7 = row(SEVEN, 168, C7, 70, 1530), cr = row(['decisions', 'bias', 'safety', 'research', 'resources'], 668, CRS, 410, 1190);
+  const cc = col(['diagnosis, screening', 'treatment evaluation', 'risk assessment', 'outcome measurement', 'guidelines, protocols'], 205, CCL);
+  const ce = col(['training, education', 'quality improvement', 'management', 'policy, regulation', 'innovation, research'], 1395, CED);
+  const T7 = [2.6, 3.6, 4.5, 5.7, 6.9, 8.6, 9.4], T5 = [12.8, 13.6, 14.2, 14.8, 15.5];
+  const fin = G(p, { o: 0 });
+  statIcon(fin, 'bed', { x: 430, y: 800, size: 70, color: CRS });
+  T(fin, 'the numbers of a ward', { x: 480, y: 810, size: 26, weight: 700, fill: SC.dim });
+  pArrow(fin, 780, 802, 900, 802, { color: C7, w: 5 });
+  const pt = personToken(fin, { x: 950, y: 796, h: 58 }); pt.glow(1);
+  T(fin, 'better decisions for patients', { x: 995, y: 810, size: 30, weight: 800, fill: C7 });
+  clockRun(t => {
+    skO(trays[0], rmp(t, t1 + .2, t1 + .6)); c7.forEach((c, i) => skO(c, rmp(t, T7[i], T7[i] + .35)));
+    skO(trays[1], rmp(t, t2, t2 + .4)); cr.forEach((c, i) => skO(c, rmp(t, T5[i], T5[i] + .35)));
+    skO(trays[2], rmp(t, t3 + .2, t3 + .6)); cc.forEach((c, i) => skO(c, rmp(t, t3 + .4 + .2 * i, t3 + .7 + .2 * i)));
+    skO(trays[3], rmp(t, t3 + 2.2, t3 + 2.6)); ce.forEach((c, i) => skO(c, rmp(t, t3 + 2.4 + .2 * i, t3 + 2.7 + .2 * i)));
+    map.states({ trunk: 'lit' }, rmp(t, t4, t4 + .6), null);
+    skO(fin, rmp(t, t4 + .4, t4 + .9));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => rbox(g, 980, 90, 580, 720, { fill: '#0b1626', stroke: COL.faint, rx: 22 });
+  const capt = (g, s1, c = COL.chalk) => T(g, s1, { x: 1270, y: 770, size: 26, weight: 700, fill: c, anchor: 'middle' });
+  at('volume', g => { frame(g); volumeDemo(g, { x: 1270, y: 510, chips: false }).set(1, 1, 1, 1); capt(g, 'one mean, one spread'); });
+  at('hub', g => {
+    frame(g);
+    mk('circle', { cx: 1270, cy: 430, r: 66, fill: CRS, 'fill-opacity': .18, stroke: CRS, 'stroke-width': 3 }, g);
+    T(g, 'evidence', { x: 1270, y: 438, size: 24, weight: 800, anchor: 'middle' });
+    ['checklist', 'target', 'shield', 'flask', 'bed'].forEach((ic, i) => {
+      const a = (-90 + 72 * i) * Math.PI / 180, x = 1270 + 200 * Math.cos(a), y = 430 + 200 * Math.sin(a);
+      pline(g, `M${fx1(1270 + 72 * Math.cos(a))} ${fx1(430 + 72 * Math.sin(a))}L${fx1(x - 52 * Math.cos(a))} ${fx1(y - 52 * Math.sin(a))}`, CRS, 4);
+      mk('circle', { cx: fx1(x), cy: fx1(y), r: 48, fill: SC.card, stroke: CRS, 'stroke-width': 3 }, g);
+      statIcon(g, ic, { x, y, size: 58, color: CRS });
+    });
+    capt(g, 'the five reasons');
+  });
+  at('clin', g => {
+    frame(g);
+    [['strip', CCL, 'test'], ['cigarette', SC.mean, 'smokers'], ['pill', SC.series[1], 'two drugs']].forEach(([ic, c, s1], i) => {
+      const y = 200 + i * 175; rbox(g, 1040, y - 70, 460, 140, { fill: SC.card, stroke: SC.cardEdge, rx: 16 });
+      T(g, String(i + 1), { x: 1080, y: y + 12, size: 34, weight: 900, fill: COL.dim, anchor: 'middle' });
+      statIcon(g, ic, { x: 1190, y, size: 80, color: c }); T(g, s1, { x: 1270, y: y + 9, size: 26, weight: 700 });
+    });
+    capt(g, 'which clinical use?');
+  });
+  at('names', g => { frame(g); testRows(g, { x: 1310, y: 400, s: .62 }).set(1, 1); statIcon(g, 'strip', { x: 1270, y: 200, size: 80, color: CCL }); capt(g, 'how accurate is the test?'); });
+  at('edu', g => {
+    frame(g);
+    [['chart', 'gaps and progress'], ['calendar', 'staffing and planning'], ['gavel', 'a new standard']].forEach(([ic, s1], i) => {
+      const y = 200 + i * 175; rbox(g, 1040, y - 70, 460, 140, { fill: SC.card, stroke: SC.cardEdge, rx: 16 });
+      T(g, String(i + 1), { x: 1080, y: y + 12, size: 34, weight: 900, fill: COL.dim, anchor: 'middle' });
+      statIcon(g, ic, { x: 1170, y, size: 76, color: CED }); T(g, s1, { x: 1230, y: y + 9, size: 25, weight: 700 });
+    });
+    capt(g, 'which use?');
+  });
+  at('outcome', g => { frame(g); courseLine(g, { x: 1040, y: 640, w: 470, hh: 380 }).set(1); capt(g, 'follow the patients'); });
+  at('hyp', g => { frame(g); hypoTest(g, { x: 1270, y: 480, s: .95 }).set(1, 1, 1, 0); capt(g, 'a suspicion, tested', COL.dim); });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('volume');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-volume', prompt: ['Two thousand blood pressure readings are summarised as one mean and one spread. Which general use is this?'],
+    build: withPic('volume', choice([['facilitates comparison'], ['formulating suitable policies'], ['measuring the standard of health'], ['reduces the volume of data']], 3,
+      'Right. Two thousand numbers become two: statistics reduces the volume of data.',
+      ['A comparison needs two groups. Here one group’s readings are summarised.',
+        'A policy sets rules for a health system. Nothing here sets a rule.',
+        'The standard of health describes a community’s health. This is about shrinking many readings to two numbers.', null])) },
+  { id: 'p-notreason', prompt: ['Which of these is NOT one of the lecture’s five reasons biostatistics matters in the medical field?'],
+    build: withPic('hub', choice([['improves decision making'], ['guarantees every patient is cured'], ['enhances patient safety'], ['helps in resource allocation']], 1,
+      'Right. Statistics informs decisions; it cannot guarantee a cure for anyone.',
+      ['Decision making is the first reason: choices rest on evidence, not hunches.', null,
+        'Patient safety is a reason: statistics identifies risks and monitors outcomes.',
+        'Resource allocation is a reason: beds, nurses and money go where they help most.'])) },
+  { id: 'p-clin', prompt: ['Which clinical use is each one?'],
+    build: withPic('clin', grid([
+      { parts: ['How accurate is the rapid test?'], ans: ['d'], why: 'Test accuracy: diagnosis.' },
+      { parts: ['Do smokers get more heart disease?'], ans: ['r'], why: 'A risk factor: risk.' },
+      { parts: ['Does drug A beat drug B?'], ans: ['t'], why: 'Comparing treatments.' },
+    ], [['d', 'diagnosis', null, 'D'], ['t', 'treatment', null, 'T'], ['r', 'risk', null, 'R']], { multi: false, text: true })) },
+  { id: 'p-names', prompt: ['Sensitivity, specificity and predictive values describe the accuracy of what?'],
+    build: withPic('names', choice([['a hospital’s budget'], ['a diagnostic test'], ['a drug’s price'], ['a survey’s sample size']], 1,
+      'Right. They are the names for how accurate a diagnostic or screening test is.',
+      ['A budget is resource allocation. These three names belong to diagnosis and screening.', null,
+        'Price is not a clinical use here. These names measure how well a test finds the sick and clears the healthy.',
+        'Sample size is about planning a study. These names measure a test’s accuracy.'])) },
+  { id: 'p-edu', prompt: ['Which use in education and healthcare is each one?'],
+    build: withPic('edu', grid([
+      { parts: ['Find hygiene gaps, track progress'], ans: ['q'], why: 'Gaps and progress.' },
+      { parts: ['Plan staff, judge performance'], ans: ['m'], why: 'Planning, performance.' },
+      { parts: ['Evidence for a safety standard'], ans: ['p'], why: 'Laws and standards.' },
+    ], [['q', 'quality', null, 'Q'], ['m', 'management', null, 'M'], ['p', 'policy', null, 'P']], { multi: false, text: true })) },
+  { id: 'p-outcome', prompt: ['Following patients to see how their disease progresses and how they recover is which clinical use?'],
+    build: withPic('outcome', choice([['diagnosis and screening'], ['risk assessment'], ['clinical guidelines and protocols'], ['outcome measurement']], 3,
+      'Right. Tracking progression and recovery is outcome measurement.',
+      ['Diagnosis and screening judges how accurate a test is, not how patients recover.',
+        'Risk assessment finds risk factors before disease, such as smoking.',
+        'Guidelines and protocols come from well-designed studies; following patients is how outcomes are measured.', null])) },
+  { id: 'p-hyp', prompt: ['A doctor suspects that a new drug lowers blood pressure and wants to check it against data. Which of the seven general uses is this?'],
+    build: withPic('hyp', choice([['formulating and testing hypotheses'], ['presents facts'], ['reduces the volume of data'], ['measuring the standard of health']], 0,
+      'Right. A suspicion is a hypothesis, and statistics tests it against the data.', [null,
+        'Presenting facts shows the data plainly; here a suspicion is being tested.',
+        'Summarising readings reduces the data, but the point here is to test the doctor’s suspicion.',
+        'The standard of health describes a whole community, not whether one drug works.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The quick-check side card and the practice screen (the card on the left, the question's picture on the right).
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+boot();
+</script>
+</body>
+</html>

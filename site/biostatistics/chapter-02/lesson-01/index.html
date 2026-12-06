@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 2, Lesson 1: Data, Information and Sources of Data — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 2 (Data), lesson 1: a hospital ward full of numbers, pushed in to a loose pile, then the
+// chapter's thread (the data pipeline) with both ends lit; data as raw observations (five patients' ages, systolic
+// pressures and cholesterol dropped onto a clipboard); information as processed data (the tiles run through a
+// processing box and come out as a mean age, a share of high pressures and a mean cholesterol, all computed here), its
+// three uses; the lecture's flow with descriptive and inferential statistics inside the processing; the four kinds of
+// data as a preview; the seven sources of data, then a memory-aid grouping; the pipeline wrap; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-02/lesson-01.md.
+const CHAPTER = { number: 201, label: '2, lesson 1', title: 'Data, Information and Sources of Data', minutes: 7, language: 'en', lead: false, next: '../lesson-02/' };
+
+/* ---------- the data (slide 2) and every number computed from it ---------- */
+const AGES = [23, 27, 19, 45, 32], BP = [120, 130, 110, 145, 125], CHOL = [180, 220, 195, 240, 175];
+const COLS3 = [AGES, BP, CHOL];
+const BP_CUT = 140;
+const N_HIGH = BP.filter(v => v >= BP_CUT).length, PCT_HIGH = N_HIGH / BP.length * 100;
+const HIGH_I = BP.findIndex(v => v >= BP_CUT);
+const MEAN_AGE = sFmt(sMean(AGES), 1), MEAN_BP = sFmt(sMean(BP)), MEAN_CHOL = sFmt(sMean(CHOL));
+const N_ALL = AGES.length + BP.length + CHOL.length;
+// the seven sources (slide 6)
+const SRC = [
+  { title: 'Census', short: 'Census', lines: ['a complete count of a population', 'size, age and sex distribution'], icon: 'family' },
+  { title: 'Registration of vital events', short: 'Vital events', lines: ['births, deaths, marriage', 'each event registered'], icon: 'calendar' },
+  { title: 'Notification of diseases', short: 'Notification', lines: ['disease registries', 'e.g. notifiable infectious diseases'], icon: 'clipboard' },
+  { title: 'Records of health services and hospitals', short: 'Hospital records', lines: ['hospital admissions, outpatient records', 'laboratory and radiology data'], icon: 'bed' },
+  { title: 'Epidemiological surveillance', short: 'Surveillance', lines: ['systematic and continuous collection', 'of health-related data'], icon: 'magnifier' },
+  { title: 'Health surveys', short: 'Health surveys', lines: ['household health, nutrition', 'and behavioral surveys'], icon: 'checklist' },
+  { title: 'Published articles and reports', short: 'Published reports', lines: ['research articles; government and WHO', 'and professional organization reports'], icon: 'book' },
+];
+const SRC_COL = [SC.series[0], SC.series[1], SC.series[2], SC.series[3], SC.series[4], SC.series[5], SC.qualitative];
+// the memory aid (ours, not the lecture's): four rows of the same seven cards
+const GROUPS = [['counts everyone', [0]], ['keeps going all the time', [1, 2, 4]], ['records others made', [3, 6]], ['asks a chosen group', [5]]];
+// colours of the thread's ends
+const C_SRC = SC.series[0], C_INFO = SC.series[4], C_PROC = SC.series[3], C_DEC = SC.series[5];
+
+/* ---------- small helpers ---------- */
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+const rmp = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+const bmp = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const hold = (t, a, b, f = .4) => rmp(t, a, a + f) * (1 - rmp(t, b - f, b));
+const lrp = (a, b, k) => a + (b - a) * k;
+const smooth = k => k * k * (3 - 2 * k);
+// write a group's place, opacity and scale, rounded, only when they change
+function pose(e, x, y, o, s) {
+  const S0 = st(e), v = {};
+  if (x != null) { x = Math.round(x * 10) / 10; if (S0.x !== x) v.x = x; }
+  if (y != null) { y = Math.round(y * 10) / 10; if (S0.y !== y) v.y = y; }
+  if (o != null) { o = Math.round(Math.max(0, Math.min(1, o)) * 1000) / 1000; if (S0.o !== o) v.o = o; }
+  if (s != null) { s = Math.round(s * 1000) / 1000; if (S0.s !== s) v.s = s; }
+  if (Object.keys(v).length) put(e, v);
+  return e;
+}
+const turn = (e, deg) => { const r = Math.round(deg); if (st(e).r !== r) put(e, { r }); return e; };
+const txt = (p, str, { x = 0, y = 0, size = 26, fill = SC.ink, anchor = 'middle', weight = 700, o = 1 } = {}) => T(p, str, { x, y, size, fill, anchor, weight, o, font: UI });
+const say = (p, str, x, y, t0, o = {}) => { const e = txt(p, str, { x, y, ...o, o: 0 }); show(e, t0, .4); return e; };
+const rbox = (p, x, y, w, h, a = {}) => mk('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 16, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2.5, ...a }, p);
+// the moments a spoken list reaches each item: [t0, t1] shared out by the spoken words' lengths
+const spread = (words, t0, t1) => { const L = words.map(w => w.length + 3), tot = L.reduce((a, b) => a + b, 0); let acc = 0; return L.map(l => { const t = t0 + (t1 - t0) * acc / tot; acc += l; return t; }); };
+// one number tile (the kit's numberTiles with a single value)
+const tile1 = (p, v, x, y, size = 50, o = 1) => numberTiles(p, { x, y, values: [v], size, o });
+// a straight arrow drawn on at t0
+function arrowOn(p, x1, y1, x2, y2, t0, { color = SC.dim, w = 4, dur = .6 } = {}) {
+  const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L, h = 16;
+  draw(path(p, `M${x1} ${y1}L${(x2 - ux * h * .8).toFixed(1)} ${(y2 - uy * h * .8).toFixed(1)}`, { stroke: color, 'stroke-width': w }, { d: 0 }), t0, dur);
+  const hd = path(p, `M${(x2 - ux * h - uy * h * .6).toFixed(1)} ${(y2 - uy * h + ux * h * .6).toFixed(1)}L${x2} ${y2}L${(x2 - ux * h + uy * h * .6).toFixed(1)} ${(y2 - uy * h - ux * h * .6).toFixed(1)}Z`, { fill: color }, { o: 0 });
+  show(hd, t0 + dur - .1, .15);
+}
+// the pipeline with notes under some boxes
+const pipeNodes = notes => S_PIPELINE.nodes.map(n => (notes[n.id] ? { ...n, note: notes[n.id] } : n));
+
+/* ---------- the clipboard of five patients (data) ---------- */
+const BCOL = [-150, 75, 295], BROW = r => -105 + r * 72, BTOK = -330;
+const HEADS = [['Age', 'years'], ['Systolic BP', 'mmHg'], ['Cholesterol', 'mg/dL']];
+// the board drawn round its own centre; filled: the 15 tiles in place. → { g, his (column highlights), toks, tiles }
+function chartBoard(p, { x = 800, y = 420, s = 1, filled = true, o = 1 } = {}) {
+  const g = G(p, { x, y, s, o });
+  rbox(g, 0, 0, 820, 560, { rx: 22, fill: SC.wood, stroke: '#5e452e', 'stroke-width': 4 });
+  rbox(g, 0, 10, 780, 500, { rx: 8, fill: SC.paper, stroke: 'none' });
+  rbox(g, 0, -272, 280, 44, { rx: 12, fill: SC.metal, stroke: '#3c475a', 'stroke-width': 3 });
+  const his = BCOL.map(cx => { const r = rbox(g, cx, 30, 200, 470, { rx: 12, fill: SC.sample, 'fill-opacity': .3, stroke: 'none' }); put(r, { o: 0 }); return r; });
+  HEADS.forEach(([a, b], c) => { txt(g, a, { x: BCOL[c], y: -196, size: 26, fill: '#33445c', weight: 800 }); txt(g, b, { x: BCOL[c], y: -166, size: 19, fill: '#6a7a90', weight: 700 }); });
+  path(g, 'M-370 -148H370', { stroke: '#c9c2b0', 'stroke-width': 2 });
+  const toks = AGES.map((_, r) => { const k = personToken(g, { x: BTOK, y: BROW(r), h: 44, color: '#5f7590' }); return k; });
+  const tiles = filled ? COLS3.flatMap((vals, c) => vals.map((v, r) => tile1(g, v, BCOL[c], BROW(r)))) : [];
+  return { g, his, toks, tiles };
+}
+
+/* ---------- the processing box (page-local: a gear box) ---------- */
+function procBox(p, x, y, { s = 1, o = 1 } = {}) {
+  const g = G(p, { x, y, s, o });
+  rbox(g, 0, 0, 240, 250, { rx: 22, fill: '#16283f', stroke: C_PROC, 'stroke-width': 4 });
+  txt(g, 'Processing', { y: -90, size: 26, weight: 800 });
+  const g1 = G(g, { x: -32, y: -8 }), g2 = G(g, { x: 38, y: 38 });
+  statIcon(g1, 'gear', { size: 78, color: C_PROC }); statIcon(g2, 'gear', { size: 56, color: SC.series[1] });
+  txt(g, 'statistical analysis', { y: 104, size: 19, fill: SC.dim, weight: 700 });
+  return { g, gears: [g1, g2], spin(k) { turn(g1, 10 + 150 * k); turn(g2, 10 - 210 * k); } };
+}
+
+/* ---------- the seven source cards ---------- */
+const CARD_W = 700, slotXY = i => [i < 4 ? 420 : 1180, 220 + (i % 4) * 170];
+function sourceCard(p, i, { x, y, o = 0 } = {}) {
+  const c = noteCard(p, { x, y, o, w: CARD_W, title: SRC[i].title, lines: SRC[i].lines.map(() => ''), num: i + 1, color: SRC_COL[i], size: 24 });
+  statIcon(c.firstChild, SRC[i].icon, { x: CARD_W / 2 - 62, y: 4, size: 66, color: SRC_COL[i] });
+  // the lines start under the title, clear of the number disc (the kit's lines start under the disc)
+  SRC[i].lines.forEach((ln, j) => txt(c.firstChild, ln, { x: -CARD_W / 2 + 80, y: 14 + j * 22, size: 18.7, fill: SC.dim, anchor: 'start', weight: 600 }));
+  return c;
+}
+const miniCard = (p, i, { x, y, o = 0 } = {}) => noteCard(p, { x, y, o, w: 290, title: SRC[i].short, num: i + 1, color: SRC_COL[i], size: 22 });
+// each source's spoken details as chips in a row under its card's column (y 852), timed to the word in its cue
+const SRC_CHIPS = [
+  [['complete count', 'complete'], ['population size', 'size'], ['age and sex', 'age and sex']],
+  [['births', 'births'], ['deaths', 'deaths'], ['marriages', 'marriages']],
+  [['disease registries', 'registries'], ['notifiable infectious diseases', 'notifiable']],
+  [['admissions', 'admissions'], ['outpatient records', 'outpatient'], ['laboratory and radiology', 'laboratory']],
+  [['systematic', 'systematic'], ['continuous', 'continuous'], ['health-related data', 'health-related']],
+  [['household', 'household'], ['nutrition', 'nutrition'], ['behavioral', 'behavioral']],
+  [['research articles', 'research'], ['government and WHO', 'government'], ['professional organizations', 'professional']],
+];
+// the moment a word is spoken in the cue that starts at t0 of a beat (shared out by characters)
+function wordAt(beat, t0, word, D) {
+  const cues = (window.TIMINGS?.[beat]?.cues) || [], j = cues.findIndex(c => Math.abs(c[0] - t0) < .05);
+  if (j < 0) return t0 + .8;
+  const s = cues[j][0], e = j + 1 < cues.length ? cues[j + 1][0] : D, tx = cues[j][1], ix = Math.max(0, tx.indexOf(word));
+  return Math.round((s + (e - s - .4) * ix / tx.length) * 100) / 100;
+}
+// source i's chips → { chips: [{ c, x, tc }] }; drive with srcChips.run(t, tEnd)
+function srcChips(p, i, beat, t0, D) {
+  let x = i < 4 ? 90 : 850;
+  const chips = SRC_CHIPS[i].map(([lab, w]) => {
+    const c = labelChip(p, lab, { x: 0, y: 852, size: 20, color: SRC_COL[i], o: 0 });
+    const cx = x + c.w / 2; x += c.w + 16;
+    return { c, x: cx, tc: wordAt(beat, t0, w, D) };
+  });
+  return { chips, run(t, tEnd) { chips.forEach(({ c, x: cx, tc }) => { const k = rmp(t, tc, tc + .35); pose(c, cx, 862 - 10 * k, k * (1 - rmp(t, tEnd - .4, tEnd))); c.lit(bmp(t, tc, tc + 1.1)); }); } };
+}
+const TRAY = i => [1440, 172 + i * 92];
+const ROW_Y = [220, 390, 560, 730], ROW_X = [540, 835, 1130];
+// the top strip of the src beats: the pipeline small, Sources lit
+const strip = p => pipeline(p, { x: 800, y: 72, s: .55 }).states({ sources: 'lit' }, 1, 'dim');
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A ward full of numbers, and the pipeline', (m, D) => {
+  const p = panel(0), tW = m('ward'), tP = m('pile'), tQ = m('pipe'), tL = m('lit');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const room = G(W, { x: 800, y: 450 });
+  const wd = ward(room, { beds: 3, windows: 1 });
+  const wall = clipboard(room, { x: 370, y: -245, rows: [['Bed 1 · systolic', ''], ['Bed 2 · systolic', ''], ['Bed 3 · systolic', '']], title: 'BP chart', w: 360, size: 21 });
+  const cab = filingCabinet(room, { x: 690, y: -70, s: .7, labels: ['', 'LAB', ''] });
+  // the title on the wall, left of the window
+  const ttl = G(p, { o: 0, y: 24 });
+  txt(ttl, 'BIOSTATISTICS · CHAPTER 2 · LESSON 1', { x: 330, y: 110, size: 21, fill: SC.dim });
+  ['Data, information', 'and sources of data'].forEach((s, i) => txt(ttl, s, { x: 330, y: 180 + i * 60, size: 46, weight: 800 }));
+  tw(ttl, { o: 1, y: 0 }, .3, 1, out); hide(ttl, tW + .1, .5);
+  // the numbers: ages on the bed charts, pressures on the wall chart, results out of the lab drawer (world coordinates)
+  const at = q => [q[0] + 800, q[1] + 450];
+  const TT = [];
+  [0, 1, 2].forEach(i => { const [cx, cy] = at(wd.chart(i)); TT.push({ v: AGES[i], x0: cx, y0: cy - 70, t0: tW + 2.9 + .35 * i }); });
+  [0, 1, 2].forEach(i => { const [rx, ry] = at(wall.row(i)); TT.push({ v: BP[i], x0: rx - 56, y0: ry, t0: tW + 4.3 + .35 * i }); });
+  [0, 1, 2].forEach(i => TT.push({ v: CHOL[i], x0: 1430 + i * 62, y0: 222, t0: tW + 6.0 + .35 * i }));
+  const tiles = TT.map(q => ({ ...q, e: tile1(W, q.v, q.x0, q.y0, 46, 0) }));
+  // the loose pile, in the middle of the wall
+  const PILE = tiles.map((q, i) => [800 + ((i * 4) % 9 % 3 - 1) * 96 + (sHash(i, 2) - .5) * 36, 318 + (Math.floor((i * 4) % 9 / 3) - 1) * 66 + (sHash(i, 5) - .5) * 24]);
+  // they leave the pile for Sources from the left column first, so none crosses another
+  const RANK = PILE.map((q, i) => i).sort((a, b) => PILE[a][0] - PILE[b][0] || PILE[a][1] - PILE[b][1]).reduce((r, i, j) => { r[i] = j; return r; }, []);
+  const cap = G(room, { x: 1, y: -8, o: 0 }); txt(cap, 'numbers alone', { size: 30, fill: SC.dim, weight: 700 });
+  show(cap, tP + 1.2, .4); hide(cap, tQ + .1, .4);
+  cam.to({ x: 800, y: 360, z: 1.45 }, tP + .1, 1.6); cam.to({ x: 800, y: 450, z: 1 }, tQ, 1.1);
+  // the thread
+  const pipe = pipeline(p, { x: 800, y: 450, nodes: pipeNodes({ sources: 'where data comes from', information: 'data → information' }) });
+  const BT = [tQ + 3.0, tQ + 5.0, tQ + 5.7, tQ + 6.5, tQ + 7.3, tQ + 8.2];
+  clockRun(t => {
+    wd.fill(rmp(t, tW, tW + 1.6)).dim(.7 * rmp(t, tP, tP + .8));
+    pose(room, 800, 450, 1 - rmp(t, tQ + .1, tQ + .7));
+    wall.fill(rmp(t, tW + 4.3, tW + 5.4)); pose(wall, 370, -245, 1 - rmp(t, tP, tP + .35)); pose(cab, 690, -70, 1 - rmp(t, tP, tP + .35));
+    cab.open(1, rmp(t, tW + 5.4, tW + 6.0) * (1 - rmp(t, tP, tP + .6)));
+    tiles.forEach((q, i) => {
+      const a = smooth(rmp(t, q.t0, q.t0 + .35)), f = smooth(rmp(t, tP + .1 + .06 * i, tP + 1.1 + .06 * i));
+      const [px, py] = PILE[i];
+      let x = lrp(q.x0, px, f), y = lrp(q.y0 - 18 * (1 - a), py, f) - 60 * Math.sin(Math.PI * f);
+      // into the Sources box as the pipeline starts
+      const g0 = tQ + .2 + .22 * RANK[i], g = smooth(rmp(t, g0, g0 + .8));
+      x = lrp(x, 210, g); y = lrp(y, 450, g);
+      pose(q.e, x, y, a * (1 - rmp(t, g0 + .4, g0 + .65)), 1 - .5 * g);
+    });
+    pipe.build(rmp(t, tQ + .6, tQ + 2.8));
+    BT.forEach((b, i) => pipe.glow(pipe.ids[i], bmp(t, b, b + 1.4)));
+    const lk = rmp(t, tL + .1, tL + .9);
+    pipe.states({ sources: 'lit', information: 'lit', decisions: 'lit' }, lk, 'dim').dash('process', lk);
+    pipe.note('information', rmp(t, tL + 1.4, tL + 1.8)).note('sources', rmp(t, tL + 2.6, tL + 3));
+  }, D);
+}],
+
+/* ---------- data ---------- */
+['data', 'Data: raw observations', (m, D) => {
+  const p = panel(0), tA = m('ages'), tB = m('bp'), tC = m('chol'), tS = m('so');
+  const bd = chartBoard(p, { x: 800, y: 420, filled: false, o: 0 }); show(bd.g, .3, .5);
+  // the definition on the left
+  say(p, 'Data', 195, 230, .4, { size: 76, weight: 800 });
+  say(p, 'raw observations', 195, 300, .9, { size: 28 });
+  say(p, 'of variables', 195, 338, .9, { size: 28 });
+  const tag = labelChip(p, 'little meaning alone', { x: 195, y: 430, size: 22, color: SC.dim, o: 0 }); show(tag, 4.9, .4);
+  // the five patients' numbers, one tile per spoken value
+  const WORDS = [['twenty-three', 'twenty-seven', 'nineteen', 'forty-five', 'thirty-two'],
+    ['a hundred and twenty', 'a hundred and thirty', 'a hundred and ten', 'a hundred and forty-five', 'a hundred and twenty-five'],
+    ['a hundred and eighty', 'two hundred and twenty', 'a hundred and ninety-five', 'two hundred and forty', 'a hundred and seventy-five']];
+  const WIN = [[tA + 2.45, tA + 6.1], [tB + 2.05, tB + 8.6], [tC + 1.8, tC + 9.0]];
+  const TT = WORDS.map((w, c) => spread(w, WIN[c][0], WIN[c][1]));
+  const tl = COLS3.map((vals, c) => vals.map((v, r) => ({ e: tile1(bd.g, v, BCOL[c], BROW(r), 50, 0), c, r, t0: TT[c][r] })));
+  // could a doctor act on them? not yet
+  const bub = G(p, { x: 1400, y: 270, o: 0 });
+  path(bub, 'M-80 -70H80Q100 -70 100 -50V30Q100 50 80 50H-10L-46 86L-40 50H-80Q-100 50 -100 30V-50Q-100 -70 -80 -70Z', { fill: SC.card, stroke: SC.dim, 'stroke-width': 3 });
+  txt(bub, '?', { y: 12, size: 70, fill: SC.dim, weight: 800 });
+  show(bub, tS + 1.5, .4);
+  say(p, `${N_ALL} numbers`, 1400, 420, tS + .2, { size: 32, weight: 800 });
+  say(p, 'only observations', 1400, 470, tS + 4.3, { size: 26, fill: SC.dim });
+  clockRun(t => {
+    tl.forEach(col => col.forEach(({ e, c, r, t0 }) => {
+      const k = rmp(t, t0, t0 + .45), j = bmp(t, tS + .1 + .07 * (c * 5 + r), tS + .7 + .07 * (c * 5 + r));
+      pose(e, BCOL[c] + 70 * (1 - out(k)), BROW(r), rmp(t, t0, t0 + .25), 1 + .14 * j);
+    }));
+    bd.his.forEach((h, c) => pose(h, null, null, hold(t, WIN[c][0] - .5, WIN[c][1] + .9)));
+    bd.toks.forEach((k, r) => pose(k, null, null, rmp(t, tA + 1.1 + .15 * r, tA + 1.4 + .15 * r)));
+  }, D);
+}],
+
+/* ---------- info ---------- */
+['info', 'Information: processed data', (m, D) => {
+  const p = panel(0), tM = m('mean'), tP = m('pct'), tC = m('chol2'), tD = m('def2'), tU = m('use');
+  const BX = 250, BY = 330, BS = .44;
+  const bd = chartBoard(p, { x: 800, y: 420 }); tw(bd.g, { x: BX, y: BY, s: BS }, .1, 1.1);
+  const S15 = COLS3.flatMap((vals, c) => vals.map((v, r) => ({ v, x0: BX + BS * BCOL[c], y0: BY + BS * BROW(r), i: c * 5 + r })));
+  const stream = S15.map(q => ({ ...q, e: tile1(p, q.v, q.x0, q.y0, 50, 0) }));
+  const box = procBox(p, 640, 330, { o: 0 }); show(box.g, 1.1, .4);
+  // three result cards on the right, each computed from the tiles
+  const card = (y, h, t0) => { const g = G(p, { x: 1220, y, o: 0 }); rbox(g, -40, 0, 680, h, { stroke: C_INFO, 'stroke-width': 3 }); return { g, t0 }; };
+  const c1 = card(228, 236, tM + .1), c2 = card(466, 196, tP + .1), c3 = card(668, 168, tC + .1);
+  txt(c1.g, `Mean age = ${MEAN_AGE} years`, { x: -40, y: -78, size: 30, weight: 800 });
+  const dp = dotPlot(c1.g, { x: -40, y: 6, values: AGES, min: 15, max: 50, step: 5, w: 520, r: 11 });
+  txt(c2.g, `${N_HIGH} of ${BP.length} = ${sFmt(PCT_HIGH)} % with systolic ≥ ${BP_CUT}`, { x: -40, y: -56, size: 28, weight: 800 });
+  const TX = i => -40 + (i - 2) * 100;
+  const toks = BP.map((v, i) => personToken(c2.g, { x: TX(i), y: 14, h: 58, color: SC.data }));
+  BP.forEach((v, i) => txt(c2.g, `${v}`, { x: TX(i), y: 72, size: 21, fill: v >= BP_CUT ? SC.sample : SC.dim, weight: 800 }));
+  txt(c3.g, `Mean cholesterol = ${MEAN_CHOL} mg/dL`, { x: -40, y: -42, size: 28, weight: 800 });
+  const bh = v => v / 240 * 74, bars = CHOL.map((v, i) => { const r = mk('rect', { x: -40 + (i - 2) * 64 - 20, y: 60 - bh(v), width: 40, height: bh(v), rx: 4, fill: SC.series[1] }, c3.g); put(r, { o: 0 }); return r; });
+  const ml = path(c3.g, `M${-40 - 170} ${(60 - bh(sMean(CHOL))).toFixed(1)}H${-40 + 170}`, { stroke: SC.mean, 'stroke-width': 4, 'stroke-dasharray': '10 7' }, { o: 0 });
+  const mlT = txt(c3.g, `mean ${MEAN_CHOL}`, { x: -40 + 180, y: 66 - bh(sMean(CHOL)), size: 20, fill: SC.mean, anchor: 'start', weight: 800, o: 0 });
+  // information: the frame, and the three jobs it does
+  const fr = G(p, { o: 0 }); show(fr, tD + .2, .5);
+  rbox(fr, 1180, 405, 724, 690, { rx: 26, fill: 'none', stroke: C_INFO, 'stroke-width': 3, 'stroke-dasharray': '12 9' });
+  txt(fr, 'Information: processed data with meaning', { x: 1180, y: 96, size: 26, fill: C_INFO, weight: 800 });
+  const UX = [150, 395, 640], UL = ['Policy making', 'Planning', 'Decision making'], UT = spread(['policy making', 'planning', 'and decision making'], tU + .1, tU + 2.6);
+  const people = UX.map((x, i) => personToken(p, { x, y: 620, h: 66, color: SC.data, prop: 'clipboard', o: 0 }));
+  const chips = UL.map((s, i) => labelChip(p, s, { x: UX[i], y: 712, size: 22, color: C_DEC, o: 0 }));
+  const sup = say(p, 'supports the people who act', 395, 790, tD + 3.6, { size: 22, fill: SC.dim });
+  void sup;
+  arrowOn(p, 815, 712, 752, 712, tU + .1, { color: C_INFO });
+  clockRun(t => {
+    stream.forEach(q => {
+      const t0 = 1.3 + .16 * q.i, k = smooth(rmp(t, t0, t0 + .8));
+      // the copy leaves the slot; the slot's own tile waits until the copy is clear, then comes back
+      pose(q.e, lrp(q.x0, 640, k), lrp(q.y0, 330, k) - 50 * Math.sin(Math.PI * k), t < t0 ? 0 : 1 - rmp(t, t0 + .7, t0 + .8), BS * (1 - .3 * k));
+      pose(bd.tiles[q.i], null, null, t < t0 ? 1 : rmp(t, t0 + .5, t0 + .9));
+    });
+    box.spin(smooth(rmp(t, 1.2, 4.6)));
+    [c1, c2, c3].forEach(c => pose(c.g, 1220 + 40 * (1 - out(rmp(t, c.t0, c.t0 + .6))), null, rmp(t, c.t0, c.t0 + .4)));
+    dp.drop(rmp(t, tM + .4, tM + 1.4)).mean(rmp(t, tM + 1.6, tM + 2.2));
+    toks.forEach((k, i) => { pose(k, null, null, rmp(t, tP + .3 + .15 * i, tP + .6 + .15 * i)); k.look(i === HIGH_I ? 'gold' : 'cream', i === HIGH_I ? rmp(t, tP + 1.8, tP + 2.3) : 0); });
+    bars.forEach((b, i) => pose(b, null, null, rmp(t, tC + .5 + .15 * i, tC + .8 + .15 * i)));
+    pose(ml, null, null, rmp(t, tC + 1.8, tC + 2.2)); pose(mlT, null, null, rmp(t, tC + 1.8, tC + 2.2));
+    people.forEach((k, i) => pose(k, null, null, rmp(t, tD + 3.3 + .4 * i, tD + 3.7 + .4 * i)));
+    chips.forEach((c, i) => { pose(c, null, null, rmp(t, tD + 3.3 + .4 * i, tD + 3.7 + .4 * i)); c.lit(rmp(t, UT[i], UT[i] + .4)); });
+  }, D);
+}],
+
+/* ---------- stats ---------- */
+['stats', 'The lecture’s flow', (m, D) => {
+  const p = panel(0), tS = m('desc'), tI = m('inf'), tL = m('later');
+  say(p, 'The lecture’s flow', 800, 62, .2, { size: 30, fill: SC.dim });
+  const fl = flowDiagram(p, { x: 800, y: 460, order: ['data', 'analysis', 'information', 'uses', 'descriptive', 'inferential'], nodes: [
+    { id: 'data', label: 'Data', x: 0, y: -300, w: 240, h: 112, icon: 'clipboard', color: SC.cream },
+    { id: 'analysis', label: 'Statistical analysis', x: 0, y: -110, w: 330, h: 112, icon: 'gear', color: C_PROC, size: 25 },
+    { id: 'information', label: 'Information', x: 0, y: 80, w: 260, h: 112, icon: 'bulb', color: C_INFO },
+    { id: 'uses', label: 'Policy making · Planning · Decision making', x: 0, y: 250, kind: 'pill', w: 620, h: 58, color: C_DEC, size: 22 },
+    { id: 'descriptive', label: 'Descriptive', sub: 'organizes, summarizes, presents', x: 470, y: -110, w: 340, h: 100, color: SC.descriptive },
+    { id: 'inferential', label: 'Inferential', sub: 'sample → population', x: -470, y: -110, w: 340, h: 100, color: SC.inferential },
+  ], edges: [['data', 'analysis', 'arrow'], ['analysis', 'information', 'arrow'], ['information', 'uses', 'arrow']] });
+  // the two branches feed the analysis box (drawn with their boxes)
+  arrowOn(p, 1096, 350, 972, 350, tS + .6, { color: SC.descriptive });
+  arrowOn(p, 504, 350, 628, 350, tI + .6, { color: SC.inferential });
+  // descriptive: a table, a pie, a number
+  const dI = [graphIcon(p, 'table', { x: 1150, y: 212, w: 104, h: 72, o: 0 }), graphIcon(p, 'pie', { x: 1270, y: 212, w: 104, h: 72, color: SC.descriptive, o: 0 })];
+  const num = G(p, { x: 1390, y: 212, o: 0 }); rbox(num, 0, 0, 104, 72, { fill: '#0b1626', stroke: SC.cardEdge }); txt(num, MEAN_AGE, { y: 10, size: 28, fill: SC.descriptive, weight: 800 });
+  dI.push(num);
+  const dN = say(p, 'describes the main features', 1270, 448, tS + 6, { size: 22, fill: SC.descriptive });
+  // inferential: a sample inside a population
+  const pf = personField(p, { x: 330, y: 212, n: 36, w: 300, h: 120, size: 22, o: 0 }); show(pf, tI + 1.4, .4);
+  const iN = say(p, 'tests hypotheses · estimates parameters', 330, 448, tI + 4.9, { size: 22, fill: SC.inferential });
+  void dN; void iN;
+  const cap = say(p, 'both sit in the processing, between data and information', 800, 838, tL + 2, { size: 26, weight: 700 });
+  void cap;
+  const NT = { data: 2.1, analysis: 3.4, information: 6.0, uses: 7.7, descriptive: tS + .3, inferential: tI + .3 };
+  clockRun(t => {
+    fl.build(0);
+    for (const id in NT) fl.show(id, rmp(t, NT[id], NT[id] + .5));
+    fl.glow('analysis', Math.max(bmp(t, 3.4, 5.6), hold(t, tL + .2, D + 1)));
+    fl.glow('descriptive', Math.max(hold(t, tS + .3, tI - .2), hold(t, tL + .2, D + 1)));
+    fl.glow('inferential', Math.max(hold(t, tI + .3, tL - .1), hold(t, tL + .2, D + 1)));
+    fl.glow('information', bmp(t, 6, 8)); fl.glow('uses', bmp(t, 7.7, 9.6));
+    dI.forEach((e, i) => pose(e, null, null, rmp(t, tS + 3.6 + .9 * i, tS + 4 + .9 * i)));
+    pf.pick([2, 5, 9, 14, 20, 27], rmp(t, tI + 2.2, tI + 3.2));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  const fl = flowDiagram(p, { x: 320, y: 440, nodes: [
+    { id: 'data', label: 'Data', x: 0, y: -230, w: 240, h: 100, icon: 'clipboard', color: SC.cream },
+    { id: 'analysis', label: 'Processing', x: 0, y: 0, w: 280, h: 100, icon: 'gear', color: C_PROC },
+    { id: 'information', label: 'Information', x: 0, y: 230, w: 260, h: 100, icon: 'bulb', color: C_INFO },
+  ], edges: [['data', 'analysis', 'arrow'], ['analysis', 'information', 'arrow']] });
+  fl.glow('analysis', 1);
+  txt(p, 'raw, or processed?', { x: 320, y: 92, size: 30, weight: 800, fill: SC.dim });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-info', prompt: ['Which of these is information, and not raw data?'],
+  build: choice([['One patient’s age: 45 years'], ['110, 120, 130 mmHg'], [`The mean systolic pressure of the five patients: ${MEAN_BP} mmHg`], ['A column of blood pressure readings']], 2,
+    `Right. ${BP.join(', ')} were added up and averaged to give ${MEAN_BP} mmHg: processed data with meaning.`,
+    ['One age is a single observation: raw data. Has anything been processed?',
+      'A list of readings is still raw observations. Nothing has been added, averaged or counted.', null,
+      'A column of readings is data. It turns into information once it is processed, for example into a mean.']),
+}], done) }],
+
+/* ---------- kinds ---------- */
+['kinds', 'Kinds of data (a preview)', (m, D) => {
+  const p = panel(0), tQ = m('quant'), tN = m('next');
+  const vt = variableTree(p, { x: 800, y: 390, nodes: S_VARTREE.nodes.map(n => (n.id === 'variable' ? { ...n, label: 'Kinds of data' } : n)),
+    items: { nominal: ['blood group'], ordinal: ['mild · moderate · severe'], discrete: ['number of children'], continuous: ['height', 'blood pressure'] } });
+  const tag = labelChip(p, 'details in chapter three', { x: 800, y: 760, size: 24, color: SC.quantitative, o: 0 }); show(tag, tN + .3, .4);
+  const NT = { variable: .3, qualitative: 4.0, nominal: 7.4, ordinal: 10.8, quantitative: tQ + .1, discrete: tQ + 4.6, continuous: tQ + 8.4 };
+  const IT = { nominal: [9.8, 10.2], ordinal: [13.4, 13.8], discrete: [tQ + 6.4, tQ + 6.8], continuous: [tQ + 9.4, tQ + 10.6] };
+  clockRun(t => {
+    vt.build(0).dash('variable', 0);
+    for (const id in NT) vt.show(id, rmp(t, NT[id], NT[id] + .5));
+    for (const id in IT) vt.items(id, rmp(t, IT[id][0], IT[id][1]));
+    vt.glow('qual', hold(t, 4.0, tQ - .2)).glow('quant', hold(t, tQ + .1, tN));
+    vt.glow('variable', bmp(t, tN + .2, tN + 2.2));
+  }, D);
+}],
+
+/* ---------- src1 ---------- */
+['src1', 'Sources of data: one to three', (m, D) => {
+  const p = panel(0), T1 = [m('s1'), m('s2'), m('s3')];
+  strip(p);
+  say(p, 'seven sources', 1290, 84, .6, { size: 24, fill: C_SRC, anchor: 'start' });
+  const slots = SRC.map((_, i) => { const [x, y] = slotXY(i); const g = G(p, { x, y, o: 0 }); rbox(g, 0, 0, CARD_W, 122, { fill: 'none', stroke: SC.faint, 'stroke-dasharray': '10 8' }); txt(g, String(i + 1), { x: -CARD_W / 2 + 52, y: 10, size: 28, fill: SC.faint, weight: 800 }); return g; });
+  const cards = [0, 1, 2].map(i => { const [x, y] = slotXY(i); return { c: sourceCard(p, i, { x, y }), x, y, t0: T1[i] + .2 }; });
+  const dets = [0, 1, 2].map(i => srcChips(p, i, 'src1', T1[i], D));
+  clockRun(t => {
+    cards.forEach(({ c, x, y, t0 }, i) => {
+      const k = out(rmp(t, t0, t0 + .5)), nx = cards[i + 1] ? cards[i + 1].t0 : D + 9;
+      pose(c, x, y - 30 * (1 - k), rmp(t, t0, t0 + .3));
+      c.glow(hold(t, t0 + .2, nx)).dim(.6 * rmp(t, nx, nx + .4));
+      dets[i].run(t, cards[i + 1] ? cards[i + 1].t0 : D - .1);
+    });
+    // the empty slots come in one by one; a slot leaves as its card lands on it (no ghost number under the card)
+    slots.forEach((g, i) => pose(g, null, null, rmp(t, .5 + .2 * i, .8 + .2 * i) * (i < 3 ? 1 - rmp(t, cards[i].t0, cards[i].t0 + .3) : 1)));
+  }, D);
+}],
+
+/* ---------- src2 ---------- */
+['src2', 'Sources of data: four to seven', (m, D) => {
+  const p = panel(0), T2 = [m('s4'), m('s5'), m('s6'), m('s7')], tS = m('seven');
+  strip(p);
+  say(p, 'seven sources', 1290, 84, 0, { size: 24, fill: C_SRC, anchor: 'start' });
+  const old = [0, 1, 2].map(i => { const [x, y] = slotXY(i); const c = sourceCard(p, i, { x, y, o: 1 }); return c; });
+  const slots = SRC.slice(3).map((_, j) => { const i = j + 3, [x, y] = slotXY(i); const g = G(p, { x, y }); rbox(g, 0, 0, CARD_W, 122, { fill: 'none', stroke: SC.faint, 'stroke-dasharray': '10 8' }); txt(g, String(i + 1), { x: -CARD_W / 2 + 52, y: 10, size: 28, fill: SC.faint, weight: 800 }); return g; });
+  const cards = [3, 4, 5, 6].map((i, j) => { const [x, y] = slotXY(i); return { c: sourceCard(p, i, { x, y }), x, y, t0: T2[j] + .2 }; });
+  const dets = [3, 4, 5, 6].map((i, j) => srcChips(p, i, 'src2', T2[j], D));
+  // the count: seven, in the empty slot
+  const cnt = G(p, { x: 1180, y: 730, o: 0 }); show(cnt, tS + .2, .5);
+  txt(cnt, `${SRC.length} sources`, { y: -6, size: 46, fill: C_SRC, weight: 800 });
+  txt(cnt, 'from a count of everyone to a journal article', { y: 36, size: 21, fill: SC.dim, weight: 600 });
+  clockRun(t => {
+    const all = rmp(t, tS, tS + .5);
+    old.forEach((c, i) => { c.dim(.6 * (1 - all)).glow(bmp(t, tS + .6 + .15 * i, tS + 1.6 + .15 * i)); });
+    cards.forEach(({ c, x, y, t0 }, i) => {
+      const k = out(rmp(t, t0, t0 + .5)), nx = cards[i + 1] ? cards[i + 1].t0 : tS;
+      pose(c, x, y - 30 * (1 - k), rmp(t, t0, t0 + .3));
+      c.glow(Math.max(hold(t, t0 + .2, nx), bmp(t, tS + 1.05 + .15 * i, tS + 2.05 + .15 * i))).dim(.6 * rmp(t, nx, nx + .4) * (1 - all));
+      dets[i].run(t, nx);
+      pose(slots[i], null, null, 1 - rmp(t, t0, t0 + .3));
+    });
+  }, D);
+}],
+
+/* ---------- group ---------- */
+['group', 'A memory aid', (m, D) => {
+  const p = panel(0), tC = m('cont'), tR = m('rec'), tS = m('surv');
+  strip(p);
+  const full = SRC.map((_, i) => { const [x, y] = slotXY(i); return sourceCard(p, i, { x, y, o: 1 }); });
+  const mini = SRC.map((_, i) => { const [x, y] = TRAY(i); return miniCard(p, i, { x, y }); });
+  // when each row's label shows, and when each card moves into its row
+  const RT = [1.7, tC + .2, tR + .2, tS + .1];
+  const MT = { 0: 3.6, 1: tC + 1.9, 2: tC + 3.8, 4: tC + 5.8, 3: tR + 3.1, 6: tR + 4.3, 5: tS + .4 };
+  const slot = {}; GROUPS.forEach(([, ids], r) => ids.forEach((i, j) => { slot[i] = [ROW_X[j], ROW_Y[r]]; }));
+  GROUPS.forEach(([lab], r) => {
+    const g = G(p, { x: 60, y: ROW_Y[r], o: 0 }); show(g, RT[r], .4);
+    txt(g, lab, { y: 9, size: 26, fill: SC.descriptive, anchor: 'start', weight: 800 });
+  });
+  const aid = labelChip(p, 'a memory aid, not the lecture’s', { x: 700, y: 850, size: 22, color: SC.descriptive, o: 0 }); show(aid, tS + 3.2, .4);
+  aid.dash(1);
+  clockRun(t => {
+    // the full cards leave first (all gone by 0.75 s); only then do the mini cards come in (from 0.85 s)
+    full.forEach((c, i) => pose(c, null, null, 1 - rmp(t, .1 + .05 * i, .45 + .05 * i)));
+    mini.forEach((c, i) => {
+      const [tx, ty] = TRAY(i), [sx, sy] = slot[i], k = smooth(rmp(t, MT[i], MT[i] + .9));
+      const kx = i === 4 ? smooth(rmp(k, 0, .6)) : k, ky = i === 4 ? smooth(rmp(k, .55, 1)) : k;
+      pose(c, lrp(tx, sx, kx), lrp(ty, sy, ky), rmp(t, .85 + .1 * i, 1.2 + .1 * i));
+      c.glow(hold(t, MT[i], MT[i] + 2));
+    });
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  txt(p, 'seven sources', { x: 320, y: 96, size: 30, weight: 800, fill: C_SRC });
+  SRC.forEach((_, i) => put(miniCard(p, i, { x: 320, y: 170 + i * 92 }), { o: 1 }));
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-vital', prompt: ['A ministry wants the number of babies born in the country last year. Which source records that?'],
+  build: choice([['Census'], ['Registration of vital events'], ['Health survey'], ['Published articles and reports']], 1,
+    'Right. Births are vital events: each one is registered, with deaths and marriages.',
+    ['The census counts the whole population at one time. It does not record each birth as it happens.', null,
+      'A survey asks a chosen group of people. It would only estimate the births.',
+      'Published reports summarize data that someone else collected. The births themselves are registered as vital events.']),
+}], done) }],
+
+/* ---------- wrap ---------- */
+['wrap', 'Back on the pipeline', (m, D) => {
+  const p = panel(0), t1 = m('w1'), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const pipe = pipeline(p, { x: 800, y: 450, nodes: pipeNodes({ cleaning: 'next: lesson two' }) });
+  // the seven sources hang under the Sources box
+  const IX = i => 210 + (i - 3) * 58, IY = i => 612 - (3 - Math.abs(i - 3)) * 10;
+  const hang = G(p);
+  const lines = SRC.map((_, i) => path(hang, `M210 516L${IX(i)} ${IY(i) - 26}`, { stroke: C_SRC, 'stroke-width': 2, 'stroke-opacity': .5 }, { o: 0 }));
+  const icons = SRC.map((s, i) => statIcon(hang, s.icon, { x: IX(i), y: IY(i), size: 44, color: SRC_COL[i], o: 0 }));
+  // a data tile becomes an information card
+  const dt = numberTiles(p, { x: 446, y: 250, values: AGES, size: 40, o: 0 });
+  const ic = G(p, { x: 1154, y: 250, o: 0 }); rbox(ic, 0, 0, 330, 64, { stroke: C_INFO, 'stroke-width': 3 }); txt(ic, `mean age = ${MEAN_AGE} years`, { y: 9, size: 24, weight: 800 });
+  arrowOn(p, 590, 250, 978, 250, t3 + .2, { color: C_INFO, dur: .7 });
+  const NT = { sources: [t1 + .1], collection: [t2 + .1], cleaning: [t2 + .9], analysis: [t2 + 1.7], information: [t3 + .1], decisions: [t3 + 1.6] };
+  clockRun(t => {
+    pipe.build(0);
+    for (const id in NT) pipe.show(id, rmp(t, NT[id][0], NT[id][0] + .5));
+    pipe.dash('process', rmp(t, t2, t2 + .1));
+    pipe.glow('sources', rmp(t, t1 + .1, t1 + .6)).glow(['information', 'decisions'], rmp(t, t3 + .1, t3 + 2.1));
+    pipe.glow('process', rmp(t, t4 + .3, t4 + 1));
+    const fk = rmp(t, t4 + .2, t4 + 1);
+    pipe.focus('process', fk).note('cleaning', rmp(t, t4 + .8, t4 + 1.3));
+    const dimO = 1 - .7 * fk;
+    lines.forEach((l, i) => pose(l, null, null, rmp(t, t1 + .9 + .12 * i, t1 + 1.2 + .12 * i) * dimO));
+    icons.forEach((c, i) => { const k = out(rmp(t, t1 + .8 + .12 * i, t1 + 1.4 + .12 * i)); pose(c, IX(i) + (i - 3) * 50 * (1 - k), IY(i) + 60 * (1 - k), k * dimO); });
+    pose(dt, null, null, rmp(t, t2 + .2, t2 + .6) * dimO); pose(ic, null, null, rmp(t, t3 + .9, t3 + 1.3) * dimO);
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => rbox(g, 1270, 450, 580, 720, { rx: 22, fill: '#0b1626', stroke: SC.faint, 'stroke-width': 3 });
+  const cap = (g, s, c = SC.ink) => txt(g, s, { x: 1270, y: 770, size: 26, weight: 700, fill: c });
+  at('sort', g => {
+    frame(g);
+    chartBoard(g, { x: 1270, y: 290, s: .58 });
+    arrowOn(g, 1270, 470, 1270, 540, 0, { color: C_INFO, dur: .05 });
+    const c = G(g, { x: 1270, y: 600 }); rbox(c, 0, 0, 420, 76, { stroke: C_INFO, 'stroke-width': 3 }); txt(c, `Mean age = ${MEAN_AGE} years`, { y: 10, size: 28, weight: 800 });
+    cap(g, 'raw, or processed?');
+  });
+  at('def', g => {
+    frame(g);
+    [AGES[0], BP[0], CHOL[0]].forEach((v, i) => tile1(g, v, 1050, 330 + i * 60, 46));
+    procBox(g, 1270, 390, { s: .8 });
+    const c = G(g, { x: 1460, y: 390 }); rbox(c, 0, 0, 120, 120, { stroke: C_INFO, 'stroke-width': 3 }); txt(c, '?', { y: 22, size: 64, fill: C_INFO, weight: 800 });
+    cap(g, 'what comes out?');
+  });
+  at('step', g => {
+    frame(g);
+    flowDiagram(g, { x: 1270, y: 420, nodes: [
+      { id: 'data', label: 'Data', x: 0, y: -210, w: 240, h: 100, icon: 'clipboard', color: SC.cream },
+      { id: 'mid', label: '?', x: 0, y: 0, w: 260, h: 100, color: C_PROC, size: 44 },
+      { id: 'information', label: 'Information', x: 0, y: 210, w: 260, h: 100, icon: 'bulb', color: C_INFO },
+    ], edges: [['data', 'mid', 'arrow'], ['mid', 'information', 'arrow']] }).dash('mid', 1);
+    cap(g, 'which step?');
+  });
+  at('use', g => {
+    frame(g);
+    statIcon(g, 'bulb', { x: 1270, y: 200, size: 90, color: C_INFO });
+    txt(g, 'information is used for…', { x: 1270, y: 290, size: 24, fill: SC.dim });
+    ['Policy making', 'Planning', 'Decision making', '?'].forEach((s, i) => { const c = labelChip(g, s, { x: 1270, y: 370 + i * 76, size: 24, color: C_DEC }); if (s === '?') c.dash(1); });
+    cap(g, 'which one does not belong?');
+  });
+  at('branch', g => {
+    frame(g);
+    flowDiagram(g, { x: 1270, y: 420, nodes: [
+      { id: 'inferential', label: 'Inferential', sub: 'sample → population', x: -140, y: -170, w: 250, h: 96, color: SC.inferential },
+      { id: 'descriptive', label: 'Descriptive', sub: 'the data at hand', x: 140, y: -170, w: 250, h: 96, color: SC.descriptive },
+      { id: 'analysis', label: 'Statistical|analysis', x: 0, y: 60, w: 280, h: 110, color: C_PROC },
+    ], edges: [['inferential', 'analysis', 'arrow', { color: SC.inferential }], ['descriptive', 'analysis', 'arrow', { color: SC.descriptive }]] });
+    cap(g, 'which branch?');
+  });
+  at('census', g => {
+    frame(g);
+    personField(g, { x: 1270, y: 380, n: 48, layout: 'grid', cols: 8, w: 460, h: 330, size: 36 }).pick(Array.from({ length: 48 }, (_, i) => i), 1);
+    txt(g, 'every person, counted', { x: 1270, y: 610, size: 26, fill: SC.sample, weight: 800 });
+    cap(g, 'which source?');
+  });
+  at('surv', g => {
+    frame(g);
+    graphIcon(g, 'line', { x: 1270, y: 400, w: 300, h: 190, color: SC.series[4] });
+    path(g, 'M1110 260A200 200 0 1 1 1100 520', { stroke: SC.dim, 'stroke-width': 4, 'stroke-dasharray': '10 8' });
+    path(g, 'M1088 506L1100 534L1122 512Z', { fill: SC.dim });
+    txt(g, 'week after week', { x: 1270, y: 660, size: 24, fill: SC.dim });
+    cap(g, 'which source?');
+  });
+  at('count', g => {
+    frame(g);
+    flowDiagram(g, { x: 1270, y: 280, nodes: [{ id: 'sources', label: 'Sources', x: 0, y: 0, w: 220, h: 130, icon: 'cabinet', color: C_SRC }], edges: [] }).glow('sources', 1);
+    txt(g, '?', { x: 1270, y: 530, size: 120, fill: C_SRC, weight: 800 });
+    cap(g, 'how many?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('sort');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-sort', prompt: ['Raw data, or information?'],
+    build: withPic('sort', grid([
+      { parts: [AGES.join(', ')], ans: ['d'], why: 'Raw numbers.' },
+      { parts: [`Mean age ${MEAN_AGE} years`], ans: ['i'], why: 'Processed: averaged.' },
+      { parts: [`${sFmt(PCT_HIGH)} % have systolic ${BP_CUT} or more`], ans: ['i'], why: 'Summarized: counted.' },
+      { parts: ['A list of cholesterol readings'], ans: ['d'], why: 'Raw readings.' },
+    ], [['d', 'data', null, 'D'], ['i', 'information', null, 'I']], { multi: false, text: true })) },
+  { id: 'p-def', prompt: ['What is information?'],
+    build: withPic('def', choice([['raw observations of variables'], ['processed data with meaning, which supports decisions'], ['any number written on a sheet'], ['data kept on a computer']], 1,
+      'Right. Information is data that has been processed (organized, summarized, interpreted), so people can act on it.',
+      ['That is data: observations that mean little on their own.', null,
+        'A number on a sheet is still an observation until it is processed.',
+        'Where data is kept does not make it information; processing does.'])) },
+  { id: 'p-step', prompt: ['Which step turns data into information?'],
+    build: withPic('step', choice([['policy making'], ['collecting the numbers'], ['statistical analysis (processing)'], ['planning']], 2,
+      'Right. Statistical analysis processes the data into information.',
+      ['Policy making uses information; it comes after the processing.',
+        'Collecting gives us data. It still has to be processed.', null,
+        'Planning is one of the uses of information, not the step that makes it.'])) },
+  { id: 'p-use', prompt: ['Which is NOT one of the lecture’s three uses of information?'],
+    build: withPic('use', choice([['policy making'], ['drawing blood'], ['planning'], ['decision making']], 1,
+      'Right. The three uses are policy making, planning and decision making. Drawing blood collects a sample.',
+      ['Policy making is one of the three uses.', null, 'Planning is one of the three uses.', 'Decision making is one of the three uses.'])) },
+  { id: 'p-branch', prompt: ['Which branch of statistics?'],
+    build: withPic('branch', grid([
+      { parts: ['Mean age of 40 patients'], ans: ['d'], why: 'Describes the data at hand.' },
+      { parts: ['A city’s prevalence from 300 people'], ans: ['i'], why: 'Sample to population.' },
+      { parts: ['A pie chart of blood groups'], ans: ['d'], why: 'Presents the data.' },
+    ], [['d', 'descriptive', null, 'D'], ['i', 'inferential', null, 'I']], { multi: false, text: true })) },
+  { id: 'p-census', prompt: ['A complete count of a population, giving its size and its age and sex distribution: which source?'],
+    build: withPic('census', choice([['health survey'], ['epidemiological surveillance'], ['registration of vital events'], ['census']], 3,
+      'Right. The census counts everyone in the population.',
+      ['A survey asks a chosen group, not everyone.',
+        'Surveillance collects health-related data all the time; it is not a count of everyone.',
+        'Registration records births, deaths and marriages as they happen.', null])) },
+  { id: 'p-surv', prompt: ['The systematic and continuous collection of health-related data is called…'],
+    build: withPic('surv', choice([['census'], ['epidemiological surveillance'], ['health survey'], ['published articles and reports']], 1,
+      'Right. Epidemiological surveillance keeps collecting health-related data, systematically and continuously.',
+      ['The census is a complete count at one time, not continuous.', null,
+        'A survey asks a chosen group at one time.',
+        'Published reports are summaries someone else wrote.'])) },
+  { id: 'p-count', prompt: ['How many sources of data does the lecture list?'],
+    build: withPic('count', blanks([
+      { parts: ['sources of data: ', { box: String(SRC.length) }], why: 'Census, vital events, notification, hospital records, surveillance, surveys, published reports.', hint: 'Count them: from the census to published reports.' },
+    ])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

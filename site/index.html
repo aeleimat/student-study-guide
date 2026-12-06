@@ -66,6 +66,18 @@
       <p>Medical biochemistry: amino acids and proteins, from lecture slides.</p>
       <p class="units" data-book="biochemistry/">Lessons, chapter by chapter</p>
     </a>
+    <a class="book" href="biostatistics/">
+      <svg width="72" height="48" viewBox="0 0 72 48" aria-hidden="true">
+        <!-- a small bar chart with a bell curve over it -->
+        <path d="M6 42H66" fill="none" stroke="#f2efe6" stroke-width="2.5" stroke-linecap="round"/>
+        <g fill="#5fd3e8"><rect x="12" y="32" width="8" height="10" rx="1"/><rect x="22" y="20" width="8" height="22" rx="1"/>
+        <rect x="32" y="12" width="8" height="30" rx="1"/><rect x="42" y="22" width="8" height="20" rx="1"/><rect x="52" y="34" width="8" height="8" rx="1"/></g>
+        <path d="M8 40C20 40 26 6 36 6S52 40 64 40" fill="none" stroke="#f39a2b" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <h2>Biostatistics</h2>
+      <p>Medical statistics: data, summaries, correlation and bias, from lecture slides.</p>
+      <p class="units" data-book="biostatistics/">Lessons, chapter by chapter</p>
+    </a>
   </div>
 
   <script>
@@ -81,7 +93,11 @@
         .map(u => ({ title: u[1], lessons: (u[2].match(/\['/g) || []).length, n: num = u[3] ? +u[3] : num + 1 }));
       if (!units.length) return;
       const lessons = units.reduce((n, u) => n + u.lessons, 0), nums = units.map(u => u.n);
-      el.textContent = `${nums.length > 1 ? 'Chapters ' + nums.slice(0, -1).join(', ') + ' and ' + nums.at(-1) : 'Chapter ' + nums[0]} · ${lessons} lessons`;
+      // Three or more chapters in an unbroken run read as a range ("Chapters 1–12"), not a list.
+      const run = nums.length > 2 && nums.every((n, i) => !i || n === nums[i - 1] + 1);
+      const which = run ? `Chapters ${nums[0]}–${nums.at(-1)}`
+        : nums.length > 1 ? 'Chapters ' + nums.slice(0, -1).join(', ') + ' and ' + nums.at(-1) : 'Chapter ' + nums[0];
+      el.textContent = `${which} · ${lessons} lessons`;
       el.title = units.map(u => `Chapter ${u.n}: ${u.title}`).join('\n');
     }).catch(() => {});
   }

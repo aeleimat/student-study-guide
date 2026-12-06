@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 2, Lesson 2: Collecting, Cleaning and Analysing Data — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 2 (Data and Data Collection), lesson 2: a clinic's filing cabinet and a nurse's clipboard, then
+// the data pipeline with collection, cleaning and analysis lit; data by source (primary: observation, interviewing,
+// questionnaire; secondary: documents); the methods and their tools (slide 8); cleaning eight messy rows in five steps,
+// with the mean age computed before and after; coding with a codebook (slide 10's picture); the analysis packages
+// (slide 15); the pipeline filled; practice. Plan, errata and beats: books/biostatistics/chapters/chapter-02/lesson-02.md.
+const CHAPTER = { number: 202, label: '2, lesson 2', title: 'Collecting, Cleaning and Analysing Data', minutes: 7, language: 'en', lead: false, next: '../lesson-03/' };
+
+/* ---------- small helpers (page-local) ---------- */
+const ramp = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const hold = (t, a, b, f = .4) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));
+function opa(e, o) { const v = Math.round(Math.max(0, Math.min(1, o)) * 1000) / 1000; if (st(e).o !== v) put(e, { o: v }); return e; }
+function pose(e, x, y, o = st(e).o) { const X1 = Math.round(x * 10) / 10, Y1 = Math.round(y * 10) / 10, O1 = Math.round(o * 1000) / 1000, s = st(e); if (s.x !== X1 || s.y !== Y1 || s.o !== O1) put(e, { x: X1, y: Y1, o: O1 }); return e; }
+function attr(e, k, v) { if (e['_a' + k] !== v) { e.setAttribute(k, v); e['_a' + k] = v; } return e; }
+const say = (p, str, x, y, t0, o = {}) => { const e = T(p, str, { x, y, anchor: 'middle', weight: 700, size: 28, ...o, o: 0 }); show(e, t0, .4); return e; };
+const lab = (p, str, x, y, o = {}) => T(p, str, { x, y, anchor: 'middle', weight: 700, size: 24, ...o });
+const box = (p, x, y, w, h, { fill = SC.card, stroke = SC.cardEdge, sw = 3, rx = 18, fo = 1 } = {}) => mk('rect', { x, y, width: w, height: h, rx, fill, 'fill-opacity': fo, stroke, 'stroke-width': sw }, p);
+// a straight arrow from (x1, y1) to (x2, y2) in its own group (fade the group)
+function zArrow(p, x1, y1, x2, y2, { color = SC.dim, w = 4, head = 16, o = 1 } = {}) {
+  const g = G(p, { o }), a = Math.atan2(y2 - y1, x2 - x1), bx = x2 - head * Math.cos(a), by = y2 - head * Math.sin(a);
+  path(g, `M${x1} ${y1}L${bx.toFixed(1)} ${by.toFixed(1)}`, { stroke: color, 'stroke-width': w, 'stroke-linecap': 'round' });
+  const px = Math.sin(a) * head * .55, py = -Math.cos(a) * head * .55;
+  path(g, `M${x2} ${y2}L${(bx + px).toFixed(1)} ${(by + py).toFixed(1)}L${(bx - px).toFixed(1)} ${(by - py).toFixed(1)}Z`, { fill: color });
+  return g;
+}
+// the moments a spoken list reaches each name: [t0, t1] shared out by the names' lengths
+const spread = (names, t0, t1) => { const L = names.map(n => n.length + 4), tot = L.reduce((a, b) => a + b, 0); let acc = 0; return L.map(l => { const t = t0 + (t1 - t0) * acc / tot; acc += l; return t; }); };
+// one text whose words change at given times [[t, str], …]: it fades out before each change and back in after, so two
+// words never share one spot; hidden before the first time
+function stepText(p, steps, { x = 0, y = 0, size = 28, fill = COL.chalk, anchor = 'middle', weight = 700 } = {}) {
+  const e = T(p, steps[0][1], { x, y, size, fill, anchor, weight, o: 0 });
+  return Object.assign(e, {
+    set(t) {
+      let i = -1; for (let j = 0; j < steps.length; j++) if (t >= steps[j][0]) i = j;
+      const s = steps[Math.max(0, i)][1]; if (e.textContent !== s) e.textContent = s;
+      const nx = steps[i + 1] ? steps[i + 1][0] : null;
+      opa(e, i < 0 ? 0 : ramp(t, steps[i][0], steps[i][0] + .3) * (nx == null ? 1 : 1 - ramp(t, nx - .3, nx)));
+      return e;
+    },
+  });
+}
+// a wrapped row of label chips inside [x0, x0 + maxW], lines lineH apart, centred on y; → [{c, x, y}]
+function chipFlow(p, names, x0, y, maxW, { size = 22, color = SC.cream, gap = 14, lineH = 54 } = {}) {
+  const cs = names.map(n => labelChip(p, n, { size, color, o: 0 }));
+  const lines = [[]]; let used = 0;
+  cs.forEach(c => { if (used && used + gap + c.w > maxW) { lines.push([]); used = 0; } lines[lines.length - 1].push(c); used += (used ? gap : 0) + c.w; });
+  const out = [];
+  lines.forEach((L, li) => { let xx = x0; const yy = y + (li - (lines.length - 1) / 2) * lineH; L.forEach(c => { out.push({ c, x: xx + c.w / 2, y: yy }); xx += c.w + gap; }); });
+  return out;
+}
+
+/* ---------- the data (every number on screen is computed from these) ---------- */
+const PRIMARY = '#5fd3e8', SECONDARY = '#bba8ee', FIXED = SC.good, ERR = SC.outlier, AMBER = '#f0b45a';
+const LB_PER_KG = 2.2046;
+// the clinic's eight raw rows: id, age, sex, weight (kg); five errors, one of each kind
+const RAW = [[1, 34, 'F', 62], [2, 51, 'M', 78], [3, '', 'F', 55], [4, 29, 'M', 81], [5, 240, 'F', 59], [6, 45, 'male', 70], [7, 38, 'F', 154], [2, 51, 'M', 78]];
+const W_KG = sFmt(154 / LB_PER_KG, 1);   // 154 lb in kg: 69.9
+const CLEAN = RAW.slice(0, 7).map(r => [r[0], r[1] === 240 ? 24 : r[1], r[2] === 'male' ? 'M' : r[2], r[3] === 154 ? +W_KG : r[3]]);
+const agesOf = rows => rows.map(r => r[1]).filter(v => v !== '');
+const MEAN_RAW = sMean(agesOf(RAW)), MEAN_CLEAN = sMean(agesOf(CLEAN));
+// slide 10's coding example
+const GENDER_CODE = [['Male', 1], ['Female', 2]];
+const MARITAL_CODE = [['Single', 1], ['Married', 2], ['Divorced', 3], ['Widowed', 4], ['Missing', 9]];
+const PATIENTS = [[1, 'Male', 'Married'], [2, 'Female', 'Single'], [3, 'Male', 'Divorced'], [4, 'Female', 'Married'], [5, 'Male', 'no answer']];
+const codeOf = (book, s) => (book.find(([k]) => k === s) || ['', 9])[1];
+const CODED = PATIENTS.map(([id, g, m]) => [id, codeOf(GENDER_CODE, g), codeOf(MARITAL_CODE, m)]);
+const N_MALE = CODED.filter(r => r[1] === 1).length;
+const PIPE = ['Sources', 'Collection', 'Cleaning', 'Analysis', 'Information', 'Decisions'];
+const CLEAN_STEPS = ['Check for errors', 'Correct or handle errors', 'Ensure consistency', 'Validate', 'Finalize'];
+
+/* ---------- pictures shared by beats and practice ---------- */
+// the two-branch source tree; returns its parts
+function sourceTree(p, { x = 0, y = 0, s = 1, o = 1 } = {}) {
+  const g = G(p, { x, y, s, o });
+  const root = G(g);
+  box(root, -150, -175, 300, 64, { stroke: SC.cream, rx: 32 });
+  lab(root, 'Data by source', 0, -133, { size: 28, weight: 800 });
+  const lines = path(g, 'M0 -111V-80M-370 -80H370M-370 -80V-54M370 -80V-54', { stroke: SC.dim, 'stroke-width': 3.5 }, { d: 0 });
+  const mkBranch = (bx, col, title, sub) => {
+    const b = G(g, { o: 0 });
+    const gl = mk('rect', { x: bx - 210, y: -64, width: 420, height: 120, rx: 26, fill: col, 'fill-opacity': .16, stroke: col, 'stroke-width': 3 }, b); put(gl, { o: 0 });
+    box(b, bx - 200, -54, 400, 100, { stroke: col, sw: 3.5 });
+    lab(b, title, bx, -12, { size: 32, weight: 800, fill: col });
+    lab(b, sub, bx, 26, { size: 22, weight: 600, fill: SC.dim });
+    return Object.assign(b, { gl });
+  };
+  const prim = mkBranch(-370, PRIMARY, 'Primary data', 'collected first-hand');
+  const sec = mkBranch(370, SECONDARY, 'Secondary data', 'already existing');
+  return { g, root, lines, prim, sec };
+}
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A filing cabinet, a clipboard and the pipeline', (m, D) => {
+  const p = panel(0), tD = m('desk'), tP = m('pipe'), tL = m('lit');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1 }), W = cam.world;
+  const room = G(W, { o: 0 });
+  mk('rect', { x: -400, y: -300, width: 2400, height: 1000, fill: SC.wall }, room);
+  mk('rect', { x: -400, y: 700, width: 2400, height: 500, fill: SC.floor }, room);
+  path(room, 'M-400 700H2000', { stroke: SC.rule, 'stroke-width': 4 });
+  // the door the nurse stands in
+  box(room, 700, 250, 240, 450, { fill: '#1a2f4d', stroke: SC.rule, sw: 6, rx: 6 });
+  mk('circle', { cx: 912, cy: 480, r: 9, fill: SC.metal }, room);
+  const cab = filingCabinet(room, { x: 360, y: 520, w: 260, h: 360, labels: ['A–F', 'G–M', 'N–Z'] });
+  const nurse = personToken(room, { x: 820, y: 560, h: 240, prop: 'clipboard', o: 0 });
+  // the title
+  const ttl = G(p, { o: 0, y: 24 });
+  T(ttl, 'BIOSTATISTICS · CHAPTER 2 · LESSON 2', { x: 1260, y: 250, size: 22, fill: COL.dim, anchor: 'middle', weight: 700 });
+  ['Collecting,', 'cleaning and', 'analysing data'].forEach((s, i) => T(ttl, s, { x: 1260, y: 335 + i * 64, size: 54, anchor: 'middle', weight: 800 }));
+  T(ttl, 'Data and data collection', { x: 1260, y: 540, size: 26, fill: COL.dim, anchor: 'middle', weight: 600 });
+  tw(ttl, { o: 1, y: 0 }, .2, 1.1, out); hide(ttl, tP - .7, .5);
+  // push into the clipboard, then the pipeline (screen space)
+  cam.to({ x: 860, y: 580, z: 2.4 }, tP - .4, 1.5);
+  const pipe = pipeline(p, { x: 800, y: 430 });
+  const brk = G(p, { o: 0 }); show(brk, tL + 1.4, .5);
+  path(brk, 'M354 520V540H1010V520', { stroke: SC.cream, 'stroke-width': 3.5 });
+  T(brk, 'today: collect, clean, analyse', { x: 682, y: 590, size: 30, anchor: 'middle', weight: 800 });
+  const sub = say(p, 'in lesson one we met the pipeline', 800, 250, tP + 1.2, { size: 28, fill: COL.dim, weight: 600 }); hide(sub, tL - .2, .4);
+  clockRun(t => {
+    cab.open(1, ramp(t, tD + .4, tD + 1.2)).files(ramp(t, tD + 1.2, tD + 1.7));
+    opa(nurse, ramp(t, tD + 1.8, tD + 2.3));
+    nurse.lift(bump(t, tD + 4.4, tD + 5.2) + bump(t, tD + 5.2, tD + 6), 14);
+    opa(room, ramp(t, .1, .6) * (1 - ramp(t, tP + .4, tP + 1)));
+    opa(pipe, ramp(t, tP + .6, tP + 1));
+    pipe.build(ramp(t, tP + 2.4, tP + 8.2));
+    pipe.states({ process: 'lit' }, ramp(t, tL + .3, tL + 1.1), 'dim');
+  }, D);
+}],
+
+/* ---------- source ---------- */
+['source', 'Data by source', (m, D) => {
+  const p = panel(0), tP = m('prim'), tS = m('sec'), tR = m('rule');
+  const tr = sourceTree(p, { x: 800, y: 350 });
+  opa(tr.root, 0); show(tr.root, .1, .4); draw(tr.lines, .4, .7);
+  show(tr.prim, .8, .4); show(tr.sec, 1.1, .4);
+  statIcon(tr.prim, 'clipboard', { x: -615, y: -4, size: 66, color: PRIMARY });
+  statIcon(tr.sec, 'file', { x: 615, y: -4, size: 66, color: SECONDARY });
+  // primary: the three ways, with the slide's sub-types
+  const PM = [['Observation', 'direct observation · checklists', 'eye'], ['Interviewing', 'structured · semi-structured · unstructured', 'speech'], ['Questionnaire', 'self- or interviewer-administered', 'checklist']];
+  const PT = [tP + 6.3, tP + 7.4, tP + 8.4];
+  const pm = PM.map(([n, s, ic], i) => {
+    const g = G(p, { o: 0 }), y = 450 + i * 108;
+    labelChip(g, n, { x: 430, y, size: 26, color: PRIMARY });
+    statIcon(g, ic, { x: 260, y, size: 46, color: PRIMARY });
+    T(g, s, { x: 430, y: y + 46, size: 19, fill: COL.dim, anchor: 'middle', weight: 600 });
+    return { g, t0: PT[i], y };
+  });
+  // secondary: the six kinds of document
+  const DOCS = ['government publications', 'research articles', 'disease registries', 'census data', 'hospital and health service records', "patients' medical records"];
+  const DT = spread(DOCS, tS + 5.2, tS + 14.4);
+  const dc = DOCS.map((n, i) => ({ c: labelChip(p, n, { size: 22, color: SECONDARY, o: 0 }), y: 440 + i * 58, t0: DT[i] }));
+  // the test
+  const tag = G(p, { o: 0 }); show(tag, tR + .2, .5);
+  box(tag, 640, 560, 320, 110, { stroke: SC.sample, sw: 3, rx: 22 });
+  lab(tag, 'Did you gather it', 800, 605, { size: 24, fill: SC.sample });
+  lab(tag, 'yourself, for this question?', 800, 640, { size: 22, fill: SC.sample });
+  const yes = zArrow(p, 660, 556, 600, 360, { color: PRIMARY, w: 5, o: 0 }); show(yes, tR + 3.7, .4);
+  say(p, 'yes', 612, 470, tR + 3.9, { size: 26, fill: PRIMARY, anchor: 'end' });
+  const no = zArrow(p, 940, 556, 1000, 360, { color: SECONDARY, w: 5, o: 0 }); show(no, tR + 7.8, .4);
+  say(p, 'no', 990, 470, tR + 8, { size: 26, fill: SECONDARY, anchor: 'start' });
+  clockRun(t => {
+    pm.forEach(({ g, t0, y }) => pose(g, 0, -30 * (1 - out(ramp(t, t0, t0 + .45))), ramp(t, t0, t0 + .3)));
+    dc.forEach(({ c, y, t0 }) => pose(c, 1235 + 40 * (1 - out(ramp(t, t0, t0 + .45))), y, ramp(t, t0, t0 + .3)));
+    opa(tr.prim.gl, hold(t, tP, tS) + hold(t, tR + 3.6, tR + 7.4));
+    opa(tr.sec.gl, hold(t, tS, tR) + hold(t, tR + 7.7, D + 2));
+  }, D);
+}],
+
+/* ---------- method ---------- */
+['method', 'Methods and their tools', (m, D) => {
+  const p = panel(0), tT = m('table'), tD = m('docs'), tO = m('obs'), tI = m('int'), tQ = m('quest');
+  const head = G(p, { o: 0 }); show(head, .1, .4);
+  mk('rect', { x: 90, y: 72, width: 1420, height: 58, rx: 12, fill: SC.header }, head);
+  T(head, 'Method', { x: 130, y: 112, size: 28, weight: 800 });
+  T(head, 'Tools', { x: 560, y: 112, size: 28, weight: 800 });
+  const ROWS = [
+    ['Using available data', '(documents)', 'file', ['data collection sheets', 'reports', 'official publications'], tD, tD + 4.4, tD + 7.2],
+    ['Observation', 'watching, measuring', 'eye', ['checklist', 'eye', 'watch', 'scales', 'microscope', 'pen and paper'], tO, tO + 3.8, tO + 8.6],
+    ['Interviewing', 'asking face to face', 'speech', ['schedule', 'agenda', 'questionnaire', 'recorder', 'telephone and internet surveys'], tI, tI + 4.3, tI + 9.2],
+    ['Questionnaire', 'different types', 'checklist', ['structured', 'semi-structured', 'open-ended'], tQ, tQ + 2.6, tQ + 5.4],
+  ];
+  const NEXT = [tO, tI, tQ, D + 2];
+  const rows = ROWS.map(([name, sub, ic, tools, tm, a, b], i) => {
+    const y0 = 142 + i * 168, cy = y0 + 76, g = G(p, { o: 0 }); show(g, .3 + .25 * i, .4);
+    const gl = mk('rect', { x: 90, y: y0, width: 1420, height: 152, rx: 14, fill: SC.sample, 'fill-opacity': .1, stroke: SC.sample, 'stroke-width': 3 }, g); put(gl, { o: 0 });
+    box(g, 90, y0, 1420, 152, { stroke: SC.rule, sw: 2, rx: 14, fo: .6 });
+    path(g, `M520 ${y0 + 14}V${y0 + 138}`, { stroke: SC.rule, 'stroke-width': 2 });
+    statIcon(g, ic, { x: 150, y: cy, size: 58, color: SC.series[1] });
+    T(g, name, { x: 200, y: cy - 4, size: 28, weight: 800 });
+    T(g, sub, { x: 200, y: cy + 30, size: 20, weight: 600, fill: COL.dim });
+    const TT = spread(tools, a, b);
+    const chips = chipFlow(p, tools, 556, cy, 930, { size: 23, color: SC.series[1] }).map((o, j) => ({ ...o, t0: TT[j] }));
+    return { gl, chips, tm, nx: NEXT[i] };
+  });
+  const more = say(p, 'types: lesson three', 1340, rows[3].chips[0].y + 8, tQ + 6.2, { size: 22, fill: COL.dim, weight: 600 });
+  void more;
+  clockRun(t => {
+    rows.forEach(({ gl, chips, tm, nx }) => {
+      opa(gl, hold(t, tm, nx));
+      chips.forEach(({ c, x, y, t0 }) => pose(c, x + 30 * (1 - out(ramp(t, t0, t0 + .4))), y, ramp(t, t0, t0 + .25)));
+    });
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lab(p, 'last year’s patient records', 320, 130, { size: 28, weight: 800 });
+  const cab = filingCabinet(p, { x: 250, y: 470, w: 230, h: 320 });
+  cab.open(0, 1).files(1);
+  const reader = personToken(p, { x: 470, y: 560, h: 170, prop: 'clipboard' }); void reader;
+  lab(p, 'who gathered them, and when?', 320, 760, { size: 24, fill: COL.dim, weight: 600 });
+}, { ask: done => quiz({ x: 650, y: 60, w: 900, cls: 'side' }, [{
+  id: 'c-source', prompt: ['A researcher studies the hospital’s patient records from last year. Is this primary or secondary data?'],
+  build: choice([['primary data'], ['secondary data'], ['observation']], 1,
+    'Right. The records already existed: someone else collected them, for other purposes. Using them is secondary data.',
+    ['Primary data are collected first-hand by the researcher, for this question. These records were collected earlier, by others.', null,
+      'Observation is a way of collecting primary data. Reading existing records is using documents: secondary data.']),
+}], done) }],
+
+/* ---------- clean ---------- */
+['clean', 'Cleaning data in five steps', (m, D) => {
+  const p = panel(0), tR = m('raw'), t1 = m('step1'), t2 = m('step2'), t3 = m('step3'), t4 = m('step4'), t5 = m('step5');
+  const TX = 370, TY = 410;
+  const ttl = stepText(p, [[.3, 'raw clinic data'], [t5 + 1.2, 'clean dataset']], { x: TX, y: 176, size: 28, weight: 800 });
+  const frame = mk('rect', { x: TX - 230, y: 186, width: 460, height: 448, rx: 16, fill: 'none', stroke: FIXED, 'stroke-width': 5 }, p); put(frame, { o: 0 });
+  const tab = dataTable(p, { x: TX, y: TY, cols: [{ title: 'ID', w: 80 }, { title: 'Age', w: 100 }, { title: 'Sex', w: 100 }, { title: 'Weight (kg)', w: 150 }], rows: RAW, rowH: 46, headH: 52, size: 22 });
+  const rowY = r => TY - tab.h / 2 + 52 + 46 * r + 23;
+  const nrows = stepText(p, [[tR + 5.6, RAW.length + ' rows'], [t2 + 17.6, CLEAN.length + ' rows']], { x: TX, y: 664, size: 22, fill: COL.dim, weight: 600 });
+  // the five steps
+  const track = stepTrack(p, { x: 830, y: 420, labels: CLEAN_STEPS, vertical: true, gap: 110, r: 26, size: 26 });
+  const SUB = [['missing, out-of-range, impossible or inconsistent', 'values; duplicate records'], ['fix entry mistakes; missing data: delete or impute;', 'standardize formats and units; remove duplicates'],
+    ['same codes and labels, data types and units', ''], ['review summary statistics; investigate unusual', 'values; compare with the original data'], ['complete, accurate, consistent; recode if needed;', 'document all changes; prepare for analysis']];
+  const TS = [t1, t2, t3, t4, t5];
+  SUB.forEach(([a, b], i) => { const g = G(p, { o: 0 }); show(g, TS[i] + 1.4, .5); const y = 420 + (i - 2) * 110; T(g, a, { x: 872, y: y + 34, size: 18, fill: COL.dim, weight: 600 }); if (b) T(g, b, { x: 872, y: y + 57, size: 18, fill: COL.dim, weight: 600 }); });
+  // step 1: the five errors, ringed and tagged
+  const ERRS = [[2, 1, 'missing', t1 + 9.3], [4, 1, 'out of range', t1 + 10.9], [5, 2, 'inconsistent', t1 + 13.6], [6, 3, 'wrong units', t1 + 16.7], [7, 0, 'duplicate', t1 + 21.4]];
+  const FIXT = [t2 + 6.7, t2 + 3.4, t2 + 12.4, t2 + 14.6, t2 + 17.1];
+  const tags = ERRS.map(([r, c, s, t0], i) => { const e = T(p, s, { x: 600, y: rowY(r) + 7, size: 20, fill: ERR, weight: 800, o: 0 }); return { e, r, c, t0, tf: FIXT[i] }; });
+  const imp = T(p, 'delete or impute', { x: 600, y: rowY(2) + 7, size: 20, fill: COL.dim, weight: 800, o: 0 });
+  // step 3: same codes, same units
+  const cons = G(p, { o: 0 });
+  T(cons, 'same codes · same types · same units', { x: TX, y: 712, size: 22, fill: FIXED, anchor: 'middle', weight: 800 });
+  // step 4: a magnifier on the ages, then the mean age before and after
+  const mag = statIcon(p, 'magnifier', { size: 100, color: SC.cream, o: 0 });
+  const cmp = G(p, { o: 0 });
+  T(cmp, 'mean age', { x: 155, y: 735, size: 24, weight: 800 });
+  const BX = 360, PX = 4.6;
+  T(cmp, 'with the errors', { x: 345, y: 790, size: 21, fill: COL.dim, anchor: 'end', weight: 700 });
+  T(cmp, 'after cleaning', { x: 345, y: 845, size: 21, fill: COL.dim, anchor: 'end', weight: 700 });
+  const barR = mk('rect', { x: BX, y: 768, width: 0, height: 30, rx: 6, fill: ERR }, cmp);
+  const barC = mk('rect', { x: BX, y: 823, width: 0, height: 30, rx: 6, fill: FIXED }, cmp);
+  const vR = T(cmp, sFmt(MEAN_RAW, 1) + ' years', { x: BX + MEAN_RAW * PX + 12, y: 792, size: 24, weight: 800, fill: ERR, o: 0 });
+  const vC = T(cmp, sFmt(MEAN_CLEAN, 1) + ' years', { x: BX + MEAN_CLEAN * PX + 12, y: 847, size: 24, weight: 800, fill: FIXED, o: 0 });
+  const dbl = T(cmp, 'one slip nearly doubled it', { x: 700, y: 847, size: 21, fill: COL.dim, weight: 700, o: 0 });
+  // step 5: complete, accurate, consistent; the change log
+  const fin = ['complete', 'accurate', 'consistent'].map((s, i) => ({ c: labelChip(p, s, { x: 215 + i * 160, y: 760, size: 22, color: FIXED, o: 0 }), t0: t5 + 3.1 + .8 * i }));
+  const ready = say(p, 'ready for analysis →', 155, 845, t5 + 10.2, { size: 26, fill: SC.cream, anchor: 'start', weight: 800 });
+  void ready;
+  const log = noteCard(p, { x: 1190, y: 800, w: 680, title: 'Changes documented', color: FIXED, size: 24, o: 0,
+    lines: ['age 240 → 24 (a typing slip) · “male” → M', `weight 154 lb → ${W_KG} kg · duplicate of patient 2 removed`, 'age of patient 3 missing: left blank'] });
+  show(log, t5 + 7, .5);
+  clockRun(t => {
+    tab.rows(ramp(t, tR + 3.1, tR + 5.8));
+    ttl.set(t); nrows.set(t);
+    for (let i = 0; i < 5; i++) track.lit(i, hold(t, TS[i], i < 4 ? TS[i + 1] : D + 2, .3));
+    track.done(ramp(t, t2, t2 + .4) + ramp(t, t3, t3 + .4) + ramp(t, t4, t4 + .4) + ramp(t, t5, t5 + .4) + ramp(t, t5 + 10, t5 + 10.4));
+    tags.forEach(({ e, r, c, t0, tf }, i) => {
+      const k = ramp(t, t0, t0 + .35) * (1 - ramp(t, tf - .1, tf + .3));
+      opa(e, k);
+      if (i > 0 && i < 4) tab.ring(r, c, k, ERR);
+    });
+    const dk = ramp(t, ERRS[4][3], ERRS[4][3] + .35) * (1 - ramp(t, FIXT[4] - .2, FIXT[4] + .2));
+    tab.hiRow(1, dk, ERR); tab.hiRow(7, dk, ERR);
+    opa(imp, ramp(t, FIXT[0] + .35, FIXT[0] + .7) * (1 - ramp(t, t5 - .4, t5)));
+    const e0 = ramp(t, ERRS[0][3], ERRS[0][3] + .35) * (1 - ramp(t, FIXT[0] - .1, FIXT[0] + .3)), i0 = ramp(t, FIXT[0] + .35, FIXT[0] + .7) * (1 - ramp(t, t5 - .4, t5));
+    tab.ring(2, 1, Math.max(e0, i0), e0 > i0 ? ERR : COL.dim);
+    tab.swap(4, 1, '240', '24', ramp(t, FIXT[1], FIXT[1] + .8));
+    tab.swap(5, 2, 'male', 'M', ramp(t, FIXT[2], FIXT[2] + .8));
+    tab.swap(6, 3, '154', W_KG, ramp(t, FIXT[3], FIXT[3] + .8));
+    tab.strike(7, ramp(t, FIXT[4] - .2, FIXT[4] + .2) * (1 - ramp(t, FIXT[4] + .6, FIXT[4] + .8)));
+    tab.rowOut(7, ramp(t, FIXT[4] + .4, FIXT[4] + 1.2));
+    const ck = hold(t, t3 + 2.6, t4) , uk = hold(t, t3 + 4.4, t4);
+    tab.hiCol(2, ck, FIXED); tab.hiCol(3, uk, FIXED); opa(cons, ramp(t, t3 + 2.6, t3 + 3) * (1 - ramp(t, t4 - .4, t4)));
+    // the magnifier runs down the age column
+    const mk1 = ramp(t, t4 + 2, t4 + 5.6);
+    pose(mag, 295, lerp(rowY(0), rowY(6), mk1) + 2, hold(t, t4 + 1.8, t4 + 5.9, .3));
+    tab.hiCol(1, hold(t, t4 + 2, t4 + 5.8), SC.sample);
+    opa(cmp, ramp(t, t4 + 6, t4 + 6.4) * (1 - ramp(t, t5 + .4, t5 + .9)));
+    attr(barR, 'width', (Math.round(MEAN_RAW * PX * out(ramp(t, t4 + 8.1, t4 + 9.1)) * 2) / 2).toString());
+    attr(barC, 'width', (Math.round(MEAN_CLEAN * PX * out(ramp(t, t4 + 11, t4 + 12)) * 2) / 2).toString());
+    opa(vR, ramp(t, t4 + 8.9, t4 + 9.3)); opa(vC, ramp(t, t4 + 11.8, t4 + 12.2)); opa(dbl, ramp(t, t4 + 13.4, t4 + 13.8));
+    opa(frame, ramp(t, t5 + .6, t5 + 1.2));
+    fin.forEach(({ c, t0 }) => { opa(c, ramp(t, t0, t0 + .3)); c.tick(ramp(t, t0 + .3, t0 + .6)); });
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  lab(p, 'a row from the clinic table', 320, 170, { size: 26, weight: 800 });
+  const tb = dataTable(p, { x: 320, y: 360, cols: [{ title: 'ID', w: 80 }, { title: 'Age', w: 100 }, { title: 'Sex', w: 100 }, { title: 'Weight', w: 120 }], rows: RAW.slice(3, 6), rowH: 50, headH: 52, size: 24 });
+  tb.ring(1, 1, 1, ERR);
+  lab(p, 'age 240 years?', 320, 520, { size: 34, weight: 800, fill: ERR });
+  statIcon(p, 'magnifier', { x: 320, y: 640, size: 90, color: SC.cream });
+}, { ask: done => quiz({ x: 650, y: 60, w: 900, cls: 'side' }, [{
+  id: 'c-clean', prompt: ['Someone notices that one patient’s age is 240 years. Which cleaning step is this?'],
+  build: choice([['check for errors'], ['ensure consistency'], ['validate'], ['finalize']], 0,
+    'Right. Finding out-of-range values is on step one’s list: check for errors. Step two then corrects it (24 years).',
+    [null, 'Consistency means the same codes, labels, types and units everywhere. An impossible age is an error to find first.',
+      'Validating comes later: summary statistics and the original data are compared after the errors are fixed.',
+      'Finalizing is the last step: document the changes and prepare the dataset. The error is found in step one.']),
+}], done) }],
+
+/* ---------- code ---------- */
+['code', 'Coding the data', (m, D) => {
+  const p = panel(0), tW = m('why'), tA = m('assign'), tB = m('book'), tP = m('apply'), tC = m('check');
+  say(p, 'Coding: give each category a number', 800, 62, .2, { size: 32 });
+  const male = say(p, 'Male', 700, 132, tW + 3.4, { size: 34, fill: SC.cream, anchor: 'end' }); void male;
+  const ar = zArrow(p, 720, 122, 840, 122, { color: SC.cream, w: 4, o: 0 }); show(ar, tW + 4.4, .4);
+  say(p, '1', 860, 134, tW + 5.4, { size: 40, fill: SC.sample, anchor: 'start', weight: 800 });
+  const PX4 = [230, 610, 990, 1370], MK = [tA, tB, tP, tC], NX = [tB, tP, tC, D + 2];
+  const TITLES = ['Assign codes', 'Create a codebook', 'Apply the codes', 'Check and validate'];
+  const panels = PX4.map((x, i) => {
+    const fr = G(p, { o: 0 });
+    const gl = mk('rect', { x: x - 183, y: 182, width: 366, height: 676, rx: 24, fill: SC.sample, 'fill-opacity': .08, stroke: SC.sample, 'stroke-width': 3 }, fr); put(gl, { o: 0 });
+    box(fr, x - 175, 190, 350, 660, { stroke: SC.cardEdge, sw: 2.5 });
+    mk('circle', { cx: x - 140, cy: 236, r: 21, fill: SC.sample }, fr);
+    T(fr, String(i + 1), { x: x - 140, y: 245, size: 24, fill: SC.board, anchor: 'middle', weight: 800 });
+    T(fr, TITLES[i], { x: x - 108, y: 245, size: 25, weight: 800 });
+    const body = G(p, { o: 0 });
+    return { fr, gl, body };
+  });
+  // 1: gender codes
+  const b1 = panels[0].body;
+  dataTable(b1, { x: 230, y: 400, cols: [{ title: 'Gender', w: 150 }, { title: 'Code', w: 100 }], rows: GENDER_CODE, rowH: 46, size: 22 });
+  lab(b1, 'one scheme for the', 230, 530, { size: 20, fill: COL.dim, weight: 600 });
+  lab(b1, 'whole dataset', 230, 558, { size: 20, fill: COL.dim, weight: 600 });
+  // 2: the codebook
+  const b2 = panels[1].body;
+  const book = dataTable(b2, { x: 610, y: 452, cols: [{ title: 'Marital status', w: 190 }, { title: 'Code', w: 90 }], rows: MARITAL_CODE, rowH: 44, size: 21 });
+  lab(b2, 'a code for missing values,', 610, 640, { size: 20, fill: COL.dim, weight: 600 });
+  lab(b2, 'such as 9 or 99', 610, 668, { size: 20, fill: AMBER, weight: 700 });
+  // 3: the coded data (text replaced by codes)
+  const b3 = panels[2].body;
+  const coded = dataTable(b3, { x: 990, y: 440, cols: [{ title: 'ID', w: 70 }, { title: 'Gender', w: 120 }, { title: 'Marital', w: 130 }], rows: PATIENTS, rowH: 44, size: 21 });
+  const miss = say(b3, 'patient 5: missing', 990, 620, tP + 5.6, { size: 22, fill: AMBER });
+  void miss;
+  const SW8 = []; PATIENTS.forEach((r, i) => { SW8.push([i, 1, r[1], CODED[i][1]]); SW8.push([i, 2, r[2], CODED[i][2]]); });
+  // 4: check and validate
+  const b4 = panels[3].body;
+  const CH = [['valid codes', tC + 2.6], ['no out-of-range codes', tC + 6.4], ['matches the original', tC + 9]];
+  const chk = CH.map(([s, t0], i) => ({ c: labelChip(b4, s, { x: 1370, y: 330 + i * 70, size: 22, color: FIXED, o: 0 }), t0 }));
+  const bad = G(b4, { o: 0 }); show(bad, tC + 6.2, .4);
+  const badC = labelChip(bad, 'Gender: 7', { x: 1370, y: 600, size: 24, color: ERR });
+  lab(bad, 'not in the codebook', 1370, 660, { size: 21, fill: ERR, weight: 700 });
+  const mag = statIcon(p, 'magnifier', { size: 60, color: SC.cream, o: 0 });
+  clockRun(t => {
+    panels.forEach(({ gl, fr, body }, i) => { opa(body, ramp(t, MK[i] + .3, MK[i] + .8)); opa(gl, hold(t, MK[i], NX[i])); opa(fr, ramp(t, .4 + .2 * i, .8 + .2 * i) * (.4 + .6 * ramp(t, MK[i], MK[i] + .5))); });
+    book.rows(ramp(t, tB + 9.6, tB + 16.6));
+    book.hiRow(4, ramp(t, tB + 16.4, tB + 16.9), AMBER);
+    const q = spread(SW8.map(() => 'x'), tP + 2.4, tP + 5);
+    SW8.forEach(([r, c, a, b], j) => coded.swap(r, c, a, String(b), ramp(t, q[j], q[j] + .6)));
+    coded.ring(4, 2, ramp(t, tP + 5.4, tP + 5.8), AMBER);
+    chk.forEach(({ c, t0 }) => { opa(c, ramp(t, t0, t0 + .3)); c.tick(ramp(t, t0 + .4, t0 + .7)); });
+    badC.cross(ramp(t, tC + 6.8, tC + 7.1)).strike(ramp(t, tC + 7.4, tC + 7.8));
+    const mk1 = ramp(t, tC + 2.4, tC + 9);
+    pose(mag, lerp(930, 1060, mk1), 300 + 260 * Math.abs(Math.sin(mk1 * Math.PI * 1.5)) * mk1, hold(t, tC + 2.2, tC + 9.4, .3));
+  }, D);
+}],
+
+/* ---------- tools ---------- */
+['tools', 'Tools for analysis', (m, D) => {
+  const p = panel(0), tA = m('ana'), tO = m('out');
+  const PK = ['pk1', 'pk2', 'pk3', 'pk4', 'pk5', 'pk6'].map(k => m(k));
+  // the hand calculation, crossed out
+  const sheet = G(p, { o: 0 }); show(sheet, tA + 2.4, .5); hide(sheet, tO - .6, .4);
+  mk('rect', { x: 70, y: 160, width: 250, height: 320, rx: 8, fill: SC.paper, stroke: '#b9b2a0', 'stroke-width': 3 }, sheet);
+  ['34 + 51 + 29', '+ 24 + 45 + 38', '= 221', '221 ÷ 6 = ?', 'Σ(x − x̄)² …'].forEach((s, i) => T(sheet, s, { x: 92, y: 215 + i * 54, size: 24, fill: '#3a4a60', font: MATH, weight: 600 }));
+  statIcon(sheet, 'pen', { x: 290, y: 440, size: 54, color: SC.series[5] });
+  const cross = G(sheet, { o: 0 }); show(cross, tA + 5.5, .3);
+  path(cross, 'M60 150L330 490M330 150L60 490', { stroke: ERR, 'stroke-width': 9, 'stroke-linecap': 'round' });
+  say(sheet, 'no more', 195, 530, tA + 5.7, { size: 24, fill: ERR, weight: 800 });
+  say(sheet, 'hand-made analysis', 195, 562, tA + 5.7, { size: 24, fill: ERR, weight: 800 });
+  // the computer
+  const mon = G(p, { x: 960, y: 215, o: 0 }); show(mon, tA + 7.6, .5);
+  mk('rect', { x: -130, y: -90, width: 260, height: 160, rx: 12, fill: SC.metal }, mon);
+  mk('rect', { x: -118, y: -78, width: 236, height: 136, rx: 6, fill: '#0b1626' }, mon);
+  path(mon, 'M-24 70L-34 104H34L24 70Z', { fill: SC.metal });
+  const bars = [0, 1, 2, 3].map(i => mk('rect', { x: -84 + i * 46, y: 40, width: 30, height: 0, rx: 3, fill: SC.series[i] }, mon));
+  const BH = [44, 82, 60, 102];
+  T(p, 'analysis software', { x: 960, y: 360, size: 24, fill: COL.dim, anchor: 'middle', weight: 700 });
+  // the six plaques
+  const PL = [['SPSS', 'statistics in health research'], ['Stata', 'epidemiology and biostatistics'], ['Minitab', 'user-friendly; quality control'],
+    ['SAS', 'large, complex datasets'], ['Epi Info', 'made for epidemiological data'], ['Other tools', 'R · Python · Excel · online']];
+  const cards = PL.map(([n, s], i) => {
+    const c = noteCard(p, { x: 540 + (i % 3) * 410, y: 500 + Math.floor(i / 3) * 175, w: 390, title: n, lines: [s], color: SC.series[i], size: 28, o: 0 });
+    show(c, tA + 8 + .15 * i, .4);
+    return c;
+  });
+  // clean data in
+  const cd = G(p, { o: 0 }); show(cd, tO + .2, .5);
+  dataTable(cd, { x: 190, y: 262, cols: [{ title: 'Age', w: 90 }, { title: 'Sex', w: 80 }], rows: CLEAN.slice(0, 4).map(r => [r[1], r[2]]), rowH: 38, headH: 44, size: 20 });
+  lab(cd, 'clean data', 190, 135, { size: 24, fill: FIXED, weight: 800 });
+  const inA = zArrow(p, 290, 215, 815, 215, { color: FIXED, w: 5, o: 0 }); show(inA, tO + .8, .4);
+  say(p, 'quality in, quality out', 555, 195, tO + 1.4, { size: 26, fill: FIXED });
+  clockRun(t => {
+    cards.forEach((c, i) => { const a = PK[i], b = i < 5 ? PK[i + 1] : tO; c.dim(1 - ramp(t, a, a + .4)).glow(hold(t, a, b)); });
+    const bk = out(ramp(t, tO + 1.6, tO + 2.6)) + .25 * ramp(t, tA + 8, tA + 8.6) * (1 - ramp(t, tO + 1.6, tO + 2.6));
+    bars.forEach((b, i) => { const h = Math.round(BH[i] * Math.min(1, bk)); attr(b, 'height', String(h)); attr(b, 'y', String(40 - h)); });
+  }, D);
+}],
+
+/* ---------- wrap ---------- */
+['wrap', 'The pipeline, filled', (m, D) => {
+  const p = panel(0), t1 = m('w1'), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  const pipe = pipeline(p, { x: 800, y: 250 });
+  const CX = i => 800 - 590 + i * 236;
+  // sources and collection
+  const c1 = G(p, { o: 0 }); show(c1, t1 + 2, .5);
+  statIcon(c1, 'cabinet', { x: CX(0), y: 400, size: 80, color: SC.series[0] });
+  T(c1, 'Primary', { x: CX(1), y: 372, size: 24, fill: PRIMARY, anchor: 'middle', weight: 800 });
+  ['observation', 'interviewing', 'questionnaires'].forEach((s, i) => T(c1, s, { x: CX(1), y: 406 + i * 32, size: 21, anchor: 'middle', weight: 600 }));
+  const c1b = G(p, { o: 0 }); show(c1b, t1 + 7.9, .5);
+  T(c1b, 'Secondary', { x: CX(1), y: 540, size: 24, fill: SECONDARY, anchor: 'middle', weight: 800 });
+  T(c1b, 'documents', { x: CX(1), y: 574, size: 21, anchor: 'middle', weight: 600 });
+  // cleaning: five ticks, then coding
+  const ST5 = ['check', 'correct', 'consistent', 'validate', 'finalize'];
+  const TT = spread(ST5, t2 + 3.6, t2 + 6.9);
+  const ticks = ST5.map((s, i) => { const g = G(p, { o: 0 }); const y = 372 + i * 38; mk('circle', { cx: CX(2) - 70, cy: y - 7, r: 11, fill: FIXED }, g); path(g, `M${CX(2) - 75} ${y - 7}l4 4l7 -8`, { stroke: SC.board, 'stroke-width': 3, fill: 'none' }); T(g, s, { x: CX(2) - 50, y, size: 21, weight: 700 }); return { g, t0: TT[i] }; });
+  const cg = G(p, { o: 0 }); show(cg, t3 + .3, .5);
+  T(cg, 'coded, with a codebook', { x: CX(2), y: 590, size: 19, fill: SC.sample, anchor: 'middle', weight: 700 });
+  dataTable(cg, { x: CX(2), y: 664, cols: [{ title: 'Gender', w: 110 }, { title: 'Code', w: 70 }], rows: GENDER_CODE, rowH: 36, headH: 40, size: 19 });
+  // analysis
+  const ag = G(p, { o: 0 }); show(ag, t4 + .4, .5);
+  statIcon(ag, 'computer', { x: CX(3), y: 400, size: 90, color: SC.series[3] });
+  ['SPSS · Stata', 'Minitab · SAS', 'Epi Info · R'].forEach((s, i) => T(ag, s, { x: CX(3), y: 486 + i * 32, size: 20, anchor: 'middle', weight: 600 }));
+  const fl = G(p, { o: 0 }); show(fl, t4 + 3.2, .5);
+  T(fl, 'information', { x: CX(4), y: 380, size: 22, anchor: 'middle', weight: 700, fill: SC.series[4] });
+  T(fl, 'for decisions', { x: CX(5), y: 380, size: 22, anchor: 'middle', weight: 700, fill: SC.series[5] });
+  clockRun(t => {
+    pipe.glow(['sources', 'collection'], hold(t, t1 + .2, t2)).glow('cleaning', hold(t, t2, t4)).glow('analysis', hold(t, t4 + .2, D + 2))
+      .glow('information', hold(t, t4 + 2.6, D + 2)).glow('decisions', hold(t, t4 + 3.4, D + 2));
+    pipe.tick(['sources', 'collection'], ramp(t, t2 - .4, t2)).tick('cleaning', ramp(t, t4 - .3, t4)).tick(['analysis', 'information', 'decisions'], ramp(t, t4 + 4.2, t4 + 4.6));
+    ticks.forEach(({ g, t0 }) => pose(g, 0, 0, ramp(t, t0, t0 + .3)));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => box(g, 980, 90, 580, 720, { fill: '#0b1626', stroke: COL.faint, sw: 3, rx: 22 });
+  const cap = (g, s, c = COL.chalk) => lab(g, s, 1270, 775, { size: 26, fill: c });
+  at('source', g => {
+    frame(g);
+    box(g, 1140, 150, 260, 60, { stroke: SC.cream, rx: 30 });
+    lab(g, 'Data by source', 1270, 189, { size: 26, weight: 800 });
+    path(g, 'M1270 212V250M1135 250H1405M1135 250V290M1405 250V290', { stroke: SC.dim, 'stroke-width': 3.5 });
+    [[1135, PRIMARY, 'Primary', 'collected', 'first-hand', 'clipboard'], [1405, SECONDARY, 'Secondary', 'already', 'existing', 'file']].forEach(([x, c, a, b, d, ic]) => {
+      box(g, x - 125, 290, 250, 330, { stroke: c, sw: 3.5 });
+      lab(g, a, x, 340, { size: 30, weight: 800, fill: c });
+      statIcon(g, ic, { x, y: 440, size: 90, color: c });
+      lab(g, b, x, 540, { size: 24, fill: COL.dim, weight: 600 });
+      lab(g, d, x, 572, { size: 24, fill: COL.dim, weight: 600 });
+    });
+    cap(g, 'who gathered it, and when?');
+  });
+  at('tool', g => {
+    frame(g);
+    [['Using available data', 'file'], ['Observation', 'eye'], ['Interviewing', 'speech'], ['Questionnaire', 'checklist']].forEach(([n, ic], i) => {
+      const y = 200 + i * 120;
+      if (i === 1) mk('rect', { x: 1010, y: y - 48, width: 520, height: 96, rx: 14, fill: SC.sample, 'fill-opacity': .16, stroke: SC.sample, 'stroke-width': 3 }, g);
+      statIcon(g, ic, { x: 1070, y, size: 56, color: SC.series[1] });
+      T(g, n, { x: 1120, y: y + 10, size: 28, weight: 800, fill: i === 1 ? SC.sample : COL.chalk });
+    });
+    cap(g, 'which tool goes with observation?');
+  });
+  at('order', g => {
+    frame(g);
+    const tk = stepTrack(g, { x: 1150, y: 410, labels: ['?', '?', '?', '?', '?'], vertical: true, gap: 104, r: 28, size: 30 });
+    tk.lit(0, 1);
+    lab(g, 'five cleaning steps', 1390, 400, { size: 26, fill: COL.dim, weight: 700 });
+    cap(g, 'what comes first?');
+  });
+  at('step', g => {
+    frame(g);
+    const tb = dataTable(g, { x: 1270, y: 380, cols: [{ title: 'ID', w: 80 }, { title: 'Age', w: 100 }, { title: 'Sex', w: 100 }, { title: 'kg', w: 110 }], rows: RAW.slice(4), rowH: 46, size: 22 });
+    tb.hiRow(3, 1, ERR);
+    lab(g, 'patient 2, entered twice', 1270, 560, { size: 24, fill: ERR });
+    lab(g, 'find it · fix it · compare', 1270, 620, { size: 24, fill: COL.dim, weight: 600 });
+    cap(g, 'which step does each job?');
+  });
+  at('mean', g => {
+    frame(g);
+    const tb = dataTable(g, { x: 1270, y: 400, cols: [{ title: 'ID', w: 90 }, { title: 'Age', w: 120 }], rows: RAW.slice(0, 7).map(r => [r[0], r[1]]), rowH: 44, size: 22 });
+    tb.ring(4, 1, 1, ERR);
+    lab(g, 'mean age = ?', 1270, 650, { size: 30, fill: SC.mean, weight: 800 });
+    cap(g, '240 should have been 24');
+  });
+  at('code', g => {
+    frame(g);
+    const tb = dataTable(g, { x: 1270, y: 330, cols: [{ title: 'ID', w: 80 }, { title: 'Gender', w: 120 }, { title: 'Marital', w: 120 }], rows: CODED, rowH: 44, size: 22 });
+    tb.hiCol(1, 1, SC.sample);
+    dataTable(g, { x: 1270, y: 610, cols: [{ title: 'Gender', w: 140 }, { title: 'Code', w: 100 }], rows: GENDER_CODE, rowH: 40, headH: 44, size: 21 });
+    cap(g, 'codebook: 1 = male');
+  });
+  at('pipe', g => {
+    frame(g);
+    PIPE.forEach((s, i) => {
+      const y = 140 + i * 100, q = i === 3;
+      box(g, 1150, y, 240, 66, { stroke: q ? SC.sample : SC.series[i], sw: 3, rx: 14 });
+      lab(g, q ? '?' : s, 1270, y + 43, { size: q ? 38 : 26, fill: q ? SC.sample : COL.chalk, weight: 800 });
+      if (i < 5) zArrow(g, 1270, y + 70, 1270, y + 96, { color: COL.dim, w: 3, head: 12 });
+    });
+    cap(g, 'what comes after cleaning?');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('source');
+}, { ask: done => quiz({ x: 0, y: 0, w: 940, cls: 'screen' }, [
+  { id: 'p-source', prompt: ['Primary or secondary data?'],
+    build: withPic('source', grid([
+      { parts: ['a questionnaire given to patients'], ans: ['p'], why: 'Collected first-hand.' },
+      { parts: ['census data'], ans: ['s'], why: 'Already existing.' },
+      { parts: ['watching hand-washing with a checklist'], ans: ['p'], why: 'Observation: first-hand.' },
+      { parts: ['a disease registry'], ans: ['s'], why: 'An existing document.' },
+    ], [['p', 'primary', null, 'P'], ['s', 'secondary', null, 'S']], { multi: false, text: true })) },
+  { id: 'p-tool', prompt: ['Which of these is a tool of observation?'],
+    build: withPic('tool', choice([['telephone survey'], ['data collection sheet'], ['scales'], ['recorder']], 2,
+      'Right. Observation means watching and measuring: a checklist, the eye, a watch, scales, a microscope, pen and paper.',
+      ['A telephone survey asks people questions: it is a tool of interviewing.',
+        'A data collection sheet is for using available data, copied from documents.', null,
+        'A recorder keeps an interview: it is a tool of interviewing.'])) },
+  { id: 'p-order', prompt: ['Which cleaning step comes first?'],
+    build: withPic('order', choice([['validate the data'], ['check for errors'], ['finalize the cleaned data'], ['correct or handle errors']], 1,
+      'Right. First check for errors; then correct them, ensure consistency, validate and finalize.',
+      ['Validating is step four: it reviews data that have already been corrected.', null,
+        'Finalizing is the last step, step five.',
+        'You can only correct an error after you have found it: correcting is step two.'])) },
+  { id: 'p-step', prompt: ['Which cleaning step does each job?'],
+    build: withPic('step', grid([
+      { parts: ['find a duplicate record'], ans: ['c'], why: 'Looking for errors: step 1.' },
+      { parts: ['remove the duplicate'], ans: ['r'], why: 'Fixing it: step 2.' },
+      { parts: ['compare with the original data'], ans: ['v'], why: 'Comparing: validate.' },
+    ], [['c', 'check', null, 'C'], ['r', 'correct', null, 'R'], ['v', 'validate', null, 'V']], { multi: false, text: true })) },
+  { id: 'p-mean', prompt: ['In the clinic table, one age was typed as 240 instead of 24. What did that do to the mean age?'],
+    build: withPic('mean', choice([['it left the mean unchanged'], ['it pulled the mean below the true value'], ['the mean could not be calculated'], ['it pulled the mean far above the true value']], 3,
+      `Right. With the error the mean age was ${sFmt(MEAN_RAW, 1)} years; cleaned, it was ${sFmt(MEAN_CLEAN, 1)} years.`,
+      ['Every value counts in a mean: one huge value moves it a lot.',
+        'A value that is too large pulls the mean up, not down.',
+        'A mean can still be calculated: that is the danger, it looks like a real answer.', null])) },
+  { id: 'p-code', prompt: ['In the coded table, gender code 1 means male. How many of the five patients are male?'],
+    build: withPic('code', blanks([{ parts: ['male patients: ', { box: String(N_MALE) }], why: `Code 1 appears ${N_MALE} times in the gender column.`, hint: 'Count the 1s in the gender column.' }])) },
+  { id: 'p-pipe', prompt: ['Which stage of the data pipeline comes right after cleaning?'],
+    build: withPic('pipe', choice([['analysis, with software'], ['collection'], ['sources'], ['decisions']], 0,
+      'Right. Clean data go into analysis (SPSS, Stata, Epi Info …), which gives information for decisions.',
+      [null, 'Collection comes before cleaning: you clean what you have collected.',
+        'Sources come first of all, before collection.',
+        'Decisions come last, after analysis has turned the data into information.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "tier": 2,
+  "book": {
+    "title": "Biostatistics",
+    "slug": "biostatistics",
+    "language": "en",
+    "readers": "first-year medical students; one lecture-slide PDF per chapter (Biostatistics lectures 1–12, Faculty of Medicine); each lecture is a chapter (a unit of lessons), numbered as the lecture",
+    "units": [
+      {"unit": 1, "title": "Introduction to Medical Statistics", "lessons": 3},
+      {"unit": 2, "title": "Data and Data Collection", "lessons": 3},
+      {"unit": 3, "title": "Types of Variables", "lessons": 2},
+      {"unit": 4, "title": "Population and Sampling", "lessons": 4},
+      {"unit": 5, "title": "Measures of Central Tendency", "lessons": 3},
+      {"unit": 6, "title": "Measures of Dispersion", "lessons": 2},
+      {"unit": 7, "title": "Measures of Location", "lessons": 2},
+      {"unit": 8, "title": "Data Summarization Using Tables", "lessons": 2},
+      {"unit": 9, "title": "Data Summarization Using Graphs", "lessons": 3},
+      {"unit": 10, "title": "Correlation (1)", "lessons": 2},
+      {"unit": 11, "title": "Correlation (2)", "lessons": 2},
+      {"unit": 12, "title": "Bias and Judgment of Association", "lessons": 3}
+    ],
+    "sources": "books/biostatistics/source/chapter-NN-<slug>.pdf with chapter-NN-sections.json (folders chapter-NN/lesson-NN)",
+    "pilot": "none of its own: the look, voice and models are Biology's (books/biology/style.json), whose approved pilot is biology chapter-03/lesson-02",
+    "layout": "same as Biology: lessons in site/biostatistics/chapter-NN/lesson-NN/; CHAPTER.number = chapter*100 + lesson (101 … 1203); cards relinked by index.html; progress key animebook:progress:biostatistics pinned in lib/book.css",
+    "use": "published on GitHub Pages beside Biology and Biochemistry, as the user chose for Biochemistry (2026-11-27); the PDFs and extracted pages are never pushed"
+  },
+  "words": [
+    "2026-12-05: twelve Biostatistics lecture PDFs, 'a new subject': a third book, titled Biostatistics, built and pushed in one go (the standing choice). No intake round: Biology's look, voice and models, as for Biochemistry.",
+    "Art: Flat vector, in code — clean flat shapes drawn in code; everyday settings as backdrops, the camera pushes in to the thing being taught.",
+    "Look: Deep-water board — dark navy board, cream ink; system UI font."
+  ],
+  "look": {
+    "palette": {"board": "#0f1e33", "ink": "#f2efe6", "accent": ["#f39a2b", "#5fd3e8", "#ff7aa8", "#8fd6b0"]},
+    "meaning": {
+      "observation / data point": "cream #f2efe6 dot; a person in the data is a faceless flat token (round head, rounded body) in cream",
+      "population / sample": "population tokens faint #4b6180; sampled tokens gold #ffd27a with a soft glow; the sampling frame a dashed cream list",
+      "strata / clusters / groups": "series colours in order #f3c95c, #5fd3e8, #ff7aa8, #8fd6b0, #bba8ee, #f39a2b",
+      "qualitative (categorical)": "nominal #ff7aa8 pink, ordinal #f4a48c salmon (a ranked ladder)",
+      "quantitative (numerical)": "discrete #6c8cff indigo (counted, whole steps), continuous #5fd3e8 cyan (measured, a smooth ruler)",
+      "levels of measurement": "nominal #ff7aa8, ordinal #f4a48c, interval #86c9e8, ratio #5fd3e8 (a four-step ladder, each step keeps the lower ones)",
+      "mode / median / mean": "mode gold #f3c95c (tallest stack), median green #8fd6b0 (the middle line), mean orange #f39a2b (the balance point, a fulcrum under a dot plot)",
+      "spread": "range coral #f07a6a span; deviations lavender #bba8ee arms from the mean; squared deviations lavender squares; standard deviation lavender bracket; coefficient of variation a % badge",
+      "location": "percentile ruler cream ticks; quartiles Q1/Q2/Q3 teal #4fa3a5 ticks; interquartile range teal box",
+      "outlier": "red #e5533d dot with a ring",
+      "variables in a study": "independent / exposure indigo #6c8cff, dependent / outcome pink #ff7aa8, confounder amber #f0b45a (a triangle linking both)",
+      "correlation": "positive orange #f39a2b, negative blue #6c8cff, none grey #9aa3ad; best-fit line dashed cream; r on a −1…+1 gauge",
+      "significance": "p ≤ 0.05 green #8fd6b0 tick; p > 0.05 grey",
+      "bias": "the truth a cream target; systematic error an arrow-cluster off centre (amber); random error scatter around the centre",
+      "tables": "header row #152a45 panel with cream ink, rules #2c4568; totals bold",
+      "summarization map": "numeric measures #f39a2b, tables #5fd3e8, graphs #ff7aa8, correlation #8fd6b0"
+    },
+    "fonts": {"text": "system UI", "math": "serif (engine default)"},
+    "notation": "x̄ (x bar), μ, σ, Σ, s², SD, CV %, Q1 Q2 Q3, IQR, r, r², p ≤ 0.05; units with a space (34 kg, 4.5 cm); minus sign − (U+2212); thousands with commas (31,900)"
+  },
+  "voice": {"engine": "edge", "voice": "en-US-AndrewNeural", "rate": "-4%"},
+  "pacing": {"minutes": [6, 8], "checks": "one or two quick checks inside the lesson, practice at the end (6–8 questions)"},
+  "engine": {"source": "DozenTwelve/Papermorph", "ref": "engine-v2.12"},
+  "models": {
+    "extract": "sonnet (one plan worker does extract and narration)",
+    "narration": "sonnet",
+    "picture": "opus",
+    "kit": "opus",
+    "checks": "haiku",
+    "review": "sonnet",
+    "rework": "opus",
+    "register": "coordinator"
+  },
+  "scenes": {
+    "art": "flat vector drawn in code on the navy board; clinic and hospital things (charts, files, beds, scales, thermometers, maps) as simple backdrops; data as dots, bars, tables and tokens",
+    "cast": [
+      {"name": "data token", "look": "faceless flat person token (round head, rounded body) or a cream dot; never a realistic person", "file": "site/biostatistics/lib/stats.js"}
+    ],
+    "storyboard": "no storyboard stop (the user's standing choice); lessons self-check against Biology's and Biochemistry's finished lessons"
+  },
+  "components": [
+    {"name": "stats.js (biostatistics kit)", "file": "site/biostatistics/lib/stats.js", "what": "written after the lesson plans; API in its header"}
+  ],
+  "images": {"sources": ["drawn in code"]},
+  "approved": [
+    {"chapter": "biology chapter-03/lesson-02", "why": "the shared model lesson: Biology's approved pilot"}
+  ]
+}

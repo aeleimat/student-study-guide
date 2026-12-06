@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 3, Lesson 2: Independent, Dependent and Confounding Variables — Biostatistics</title>
+<link rel="stylesheet" href="../../lib/engine.css">
+<style>.screen .grid.text .opts { gap: 4px; } .screen .grid.text .opt { padding: 2px 9px; font-size: 17px; min-height: 36px; } .screen .grid.text .opt kbd { display: none; }
+.screen .grid.text .row { padding: 4px 0 4px 12px; row-gap: 0; } .screen .grid.text .why { font-size: 18px; line-height: 1.25; }</style><!-- all rows wrong: the rows and their why lines fit above Check -->
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../../lib/engine.js"></script>
+<script src="../../lib/stats.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+// Biostatistics, Chapter 3 (Types of Variables), lesson 2: a hospital ward and three jobs for variables; the independent
+// variable (predictor, presumed cause: you change, set or choose it; drug, exercise, teaching method; names; values) and
+// the dependent variable (outcome: you measure it; blood pressure, hemoglobin, weight); the pair in one study (exercise →
+// resting heart rate) on a graph's x and y axes; the confounding variable (the lecture's definition, then plain words);
+// the coffee example with made-up numbers (100 + 100 people, 60 vs 20 smokers, risks 20 % and 5 %: 14 % vs 8 %, equal
+// once split by smoking); the slide's triangle; the obesity example; the wrap; practice.
+// Plan, errata and beats: books/biostatistics/chapters/chapter-03/lesson-02.md.
+const CHAPTER = { number: 302, label: '3, lesson 2', title: 'Independent, Dependent and Confounding Variables', minutes: 8, language: 'en', lead: false, next: '../../chapter-04/lesson-01/' };
+
+/* ---------- small helpers (pure functions of t) ---------- */
+const rmp = (t, a, b) => (t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a));
+const bmp = (t, a, b) => Math.sin(Math.PI * rmp(t, a, b));
+const hld = (t, a, b, f = .4) => rmp(t, a, a + f) * (1 - rmp(t, b - f, b));
+const lrp = (a, b, k) => a + (b - a) * k;
+const r3 = v => Math.round(v * 1000) / 1000;
+function setO(e, o) { const v = r3(o); if (st(e).o !== v) put(e, { o: v }); return e; }
+function pose(e, x, y, o, s) {
+  const S0 = st(e), v = { x: r3(x), y: r3(y) };
+  if (o != null) v.o = r3(o);
+  if (s != null) v.s = r3(s);
+  if (Object.keys(v).some(k => S0[k] !== v[k])) put(e, v);
+  return e;
+}
+const lbl = (p, str, x, y, o = {}) => T(p, str, { x, y, size: 26, weight: 700, anchor: 'middle', ...o });
+const rbox = (p, x, y, w, hh, { stroke = SC.cardEdge, fill = SC.card, sw = 3, rx = 22, fo = 1 } = {}) => mk('rect', { x, y, width: w, height: hh, rx, fill, 'fill-opacity': fo, stroke, 'stroke-width': sw }, p);
+// an arrow from a to b that draws on with .set(k) (pure)
+function arw(p, [x1, y1], [x2, y2], { color = SC.cream, w = 5, head = 18, dash } = {}) {
+  const g = G(p), ang = Math.atan2(y2 - y1, x2 - x1), ca = Math.cos(ang), sa = Math.sin(ang);
+  const ln = path(g, 'M0 0', { stroke: color, 'stroke-width': w, fill: 'none', 'stroke-linecap': dash ? 'butt' : 'round', ...(dash ? { 'stroke-dasharray': dash } : {}) });
+  const hd = path(g, 'M0 0', { fill: color });
+  let last = -1;
+  g.set = k => {
+    k = Math.round(k * 400) / 400;
+    if (k === last) return g;
+    last = k;
+    const ex = x1 + (x2 - x1) * k, ey = y1 + (y2 - y1) * k, f = n => n.toFixed(1);
+    const hk = rmp(k, .8, 1), lx = ex - ca * head * .7 * hk, ly = ey - sa * head * .7 * hk;
+    ln.setAttribute('d', k > .002 ? `M${f(x1)} ${f(y1)}L${f(lx)} ${f(ly)}` : 'M0 0');
+    if (hk > 0) {
+      const hs = head * hk, bx = ex - ca * hs, by = ey - sa * hs, px = -sa * hs * .55, py = ca * hs * .55;
+      hd.setAttribute('d', `M${f(ex)} ${f(ey)}L${f(bx + px)} ${f(by + py)}L${f(bx - px)} ${f(by - py)}Z`);
+    } else hd.setAttribute('d', 'M0 0');
+    return g;
+  };
+  return g.set(0);
+}
+const redCross = (p, x, y, r = 18) => { const g = G(p, { x, y, o: 0 }); mk('circle', { r: r + 8, fill: SC.board, stroke: SC.bad, 'stroke-width': 4 }, g); path(g, `M${-r * .6} ${-r * .6}L${r * .6} ${r * .6}M${r * .6} ${-r * .6}L${-r * .6} ${r * .6}`, { stroke: SC.bad, 'stroke-width': 6 }); return g; };
+// one text whose words change at given times [[t, str], …]: it fades fully out before each change and back in after
+function stepTxt(p, steps, { x = 0, y = 0, size = 26, fill = SC.cream, anchor = 'middle', weight = 700 } = {}) {
+  const e = T(p, steps[0][1], { x, y, size, fill, anchor, weight, o: 0 });
+  return Object.assign(e, {
+    set(t) {
+      let i = -1;
+      for (let j = 0; j < steps.length; j++) if (t >= steps[j][0]) i = j;
+      const s1 = steps[Math.max(0, i)][1];
+      if (e.textContent !== s1) e.textContent = s1;
+      const nx = steps[i + 1] ? steps[i + 1][0] : null;
+      setO(e, i < 0 ? 0 : rmp(t, steps[i][0], steps[i][0] + .3) * (nx == null ? 1 : 1 - rmp(t, nx - .35, nx - .05)));
+      return e;
+    },
+  });
+}
+// the opacity of step i of a list of start times: in after its start, out before the next one
+const stepO = (t, times, i) => rmp(t, times[i], times[i] + .3) * (i + 1 < times.length ? 1 - rmp(t, times[i + 1] - .35, times[i + 1] - .05) : 1);
+// a knob the researcher turns (you set it): .set(deg)
+function knob(p, { x, y, r = 34, color = SC.independent }) {
+  const g = G(p, { x, y });
+  mk('circle', { r: r + 11, fill: 'none', stroke: color, 'stroke-width': 4, 'stroke-dasharray': '3 10', 'stroke-opacity': .8 }, g);
+  mk('circle', { r, fill: SC.card, stroke: color, 'stroke-width': 5 }, g);
+  const ptr = G(g, { r: 0 });
+  path(ptr, `M0 0L0 ${-r + 8}`, { stroke: color, 'stroke-width': 7, 'stroke-linecap': 'round' });
+  mk('circle', { r: 8, fill: color }, ptr);
+  g.set = deg => { const v = Math.round(deg * 10) / 10; if (st(ptr).r !== v) put(ptr, { r: v }); return g; };
+  return g;
+}
+// a dial that reads a value (you measure it): .set(u) with u in 0..1
+function meter(p, { x, y, r = 38, color = SC.dependent }) {
+  const g = G(p, { x, y });
+  path(g, `M${-r} 6A${r} ${r} 0 0 1 ${r} 6`, { stroke: color, 'stroke-width': 7, fill: 'none', 'stroke-linecap': 'round' });
+  path(g, [-60, -30, 0, 30, 60].map(a => { const c = Math.sin(a * Math.PI / 180), s = -Math.cos(a * Math.PI / 180); return `M${(c * (r - 14)).toFixed(1)} ${(6 + s * (r - 14)).toFixed(1)}L${(c * (r - 6)).toFixed(1)} ${(6 + s * (r - 6)).toFixed(1)}`; }).join(''), { stroke: SC.dim, 'stroke-width': 3 });
+  const nd = G(g, { y: 6, r: -70 });
+  path(nd, `M0 0L0 ${-r + 10}`, { stroke: SC.cream, 'stroke-width': 5, 'stroke-linecap': 'round' });
+  mk('circle', { r: 7, fill: SC.cream }, nd);
+  g.set = u => { const v = Math.round((-70 + 140 * u) * 10) / 10; if (st(nd).r !== v) put(nd, { r: v }); return g; };
+  return g;
+}
+// a small group of tokens (3 × 2), centred at x, y
+function tokenGroup(p, x, y, color = SC.cream, hh = 44) {
+  const g = G(p, { x, y });
+  for (let i = 0; i < 6; i++) personToken(g, { x: (i % 3 - 1) * 46, y: Math.floor(i / 3) * 56 - 28, h: hh, color });
+  return g;
+}
+
+/* ---------- the role boxes (independent left, dependent right) ---------- */
+function roleBox(p, { x0, color, title, sub, def, ex, names, vals, gadget }) {
+  const g = G(p), cx = x0 + 355;
+  rbox(g, x0, 90, 710, 740, { stroke: color, sw: 4, rx: 26 });
+  const parts = { g, cx };
+  parts.title = lbl(g, title, cx - 40, 160, { size: 40, weight: 800, fill: color });
+  parts.sub = lbl(g, sub, cx - 40, 200, { size: 24, weight: 600, fill: SC.dim });
+  parts.gadget = gadget === 'knob' ? knob(g, { x: x0 + 640, y: 168, color }) : meter(g, { x: x0 + 640, y: 168, color });
+  parts.def = lbl(g, def, cx, 268, { size: 27, weight: 700 });
+  parts.ex = ex.map(([icon, txt], i) => {
+    const r = G(g);
+    statIcon(r, icon, { x: x0 + 62, y: 340 + i * 78, size: 50, color });
+    T(r, txt, { x: x0 + 104, y: 349 + i * 78, size: 25, weight: 700, fill: SC.cream });
+    return r;
+  });
+  parts.namesL = T(g, 'Other names', { x: x0 + 30, y: 590, size: 22, weight: 700, fill: SC.dim });
+  parts.names = names.map((n, i) => labelChip(g, n, { x: x0 + 120 + i * 190, y: 630, color, size: 22 }));
+  parts.valsL = T(g, 'Its values', { x: x0 + 30, y: 718, size: 22, weight: 700, fill: SC.dim });
+  parts.vals = vals.map((n, i) => labelChip(g, n, { x: x0 + 120 + i * 190, y: 760, color: SC.cream, size: 22 }));
+  return parts;
+}
+const IND = { x0: 60, color: SC.independent, title: 'Independent variable', sub: 'the predictor · the presumed cause', def: 'the factor you change, set or choose',
+  ex: [['pill', 'Type of drug: new vs standard'], ['dumbbell', 'Exercise: 30 vs 60 minutes a day'], ['school', 'Teaching method: traditional vs online']],
+  names: ['predictor', 'treatment', 'exposure'], vals: ['a number', 'a category', 'or both'], gadget: 'knob' };
+const DEP = { x0: 830, color: SC.dependent, title: 'Dependent variable', sub: 'the outcome · the effect', def: 'what you measure, record or observe',
+  ex: [['cuff', 'Blood pressure (mmHg)'], ['drop', 'Hemoglobin level (g/dL)'], ['scale', 'Body weight (kg)']],
+  names: ['response', 'target', 'output'], vals: ['a number', 'a category', 'or both'], gadget: 'meter' };
+
+/* ---------- the coffee example (made-up numbers, computed here) ---------- */
+const RISK = { smokers: 20, non: 5 };   // % with heart disease, whatever they drink
+// cases among a list of people at a risk of pct %: round(n × pct / 100), spread evenly through the list
+const casesOf = (list, pct) => { const L = list.length, c = Math.round(L * pct / 100); return list.filter((_, j) => Math.floor((j + 1) * c / L) > Math.floor(j * c / L)); };
+function coffeeGroup(n, smokers) {
+  const idx = [...Array(n).keys()], sm = idx.slice(0, smokers), ns = idx.slice(smokers);
+  const hs = casesOf(sm, RISK.smokers), hn = casesOf(ns, RISK.non);
+  return { n, sm, ns, hs, hn, cases: hs.length + hn.length, pct: (hs.length + hn.length) / n * 100, pS: hs.length / sm.length * 100, pN: hn.length / ns.length * 100 };
+}
+const DRINK = coffeeGroup(100, 60), NODRINK = coffeeGroup(100, 20);
+const RATIO = DRINK.pct / NODRINK.pct;
+const pc = v => sFmt(v, 0) + ' %';
+
+/* ---------- practice and check layouts ---------- */
+const SIDE = { x: 650, y: 60, w: 900, cls: 'side' };
+const PRACTICE = { x: 0, y: 0, w: 940, cls: 'screen' };
+const TRI_LABELS = { a: ['Coffee drinking', 'independent · exposure'], b: ['Heart disease', 'dependent · disease'], c: ['Smoking', 'confounder'] };
+const BMI_LABELS = { a: ['Less activity', 'independent · exposure'], b: ['Hypertension', 'dependent · disease'], c: ['Obesity', 'higher body mass index'] };
+
+/* ---------- beats ---------- */
+const BEATS = [
+/* ---------- intro ---------- */
+['intro', 'A ward and three jobs', (m, D) => {
+  const p = panel(0), tW = m('ward'), tR = m('roles'), tT = m('tri');
+  const cam = camera(p, D, { x: 800, y: 450, z: 1.08 }), W = cam.world;
+  cam.to({ z: 1 }, .2, 5);
+  const wd = ward(W, { x: 800, y: 450, beds: 3, windows: 0 });
+  const tree = variableTree(W, { x: 205, y: 100, s: .25 });
+  const treeT = lbl(W, 'lesson one: kinds of variable', 205, 196, { size: 17, weight: 600, fill: SC.dim, o: 0 });
+  // the title on the wall
+  const ttl = G(W, { o: 0 });
+  lbl(ttl, 'BIOSTATISTICS · CHAPTER 3 · LESSON 2', 800, 190, { size: 22, fill: SC.dim });
+  lbl(ttl, 'Independent, dependent', 800, 270, { size: 56, weight: 800 });
+  lbl(ttl, 'and confounding variables', 800, 340, { size: 56, weight: 800 });
+  // the doctor and the question
+  const doc = personToken(W, { x: 1490, y: 404, h: 116, prop: 'clipboard' });
+  const bub = G(W, { x: 1400, y: 250 });
+  path(bub, 'M-50 -40H50Q62 -40 62 -28V20Q62 32 50 32H20L44 60L-4 32H-50Q-62 32 -62 20V-28Q-62 -40 -50 -40Z', { fill: SC.card, stroke: SC.cream, 'stroke-width': 3 });
+  lbl(bub, '?', 0, 14, { size: 52, weight: 800, fill: SC.sample });
+  // does one thing change another?
+  const rows = [[['pill', 'a drug'], ['cuff', 'blood pressure'], 190], [['dumbbell', 'exercise'], ['heart', 'heart rate'], 335]].map(([[i1, l1], [i2, l2], y]) => {
+    const g = G(W, { o: 0 });
+    statIcon(g, i1, { x: 600, y, size: 76, color: SC.independent });
+    lbl(g, l1, 600, y + 64, { size: 21, weight: 700, fill: SC.dim });
+    arw(g, [670, y], [880, y], { color: SC.cream, w: 5 }).set(1);
+    lbl(g, 'changes?', 775, y - 18, { size: 21, weight: 700, fill: SC.cream });
+    statIcon(g, i2, { x: 960, y, size: 76, color: SC.dependent });
+    lbl(g, l2, 960, y + 64, { size: 21, weight: 700, fill: SC.dim });
+    return g;
+  });
+  // three jobs: cause, effect, troublemaker; they become the triangle
+  const tri = studyTriangle(W, { x: 800, y: 430, labels: { a: [''], b: [''], c: [''] } });
+  const BX = [470, 800, 1130], BT = [tR + 3.4, tR + 5.7, tR + 7.5], tgt = ['a', 'b', 'c'].map(k => tri.pt(k));
+  const badges = [['cause', SC.independent], ['effect', SC.dependent], ['troublemaker', SC.confounder]].map(([s1, c]) => { const w = G(W, { o: 0 }); labelChip(w, s1, { color: c, size: 30, solid: true }); return w; });
+  clockRun(t => {
+    wd.fill(rmp(t, .2, 1.8)).dim(rmp(t, tR, tR + 1));
+    setO(wd, 1 - .75 * rmp(t, tT, tT + 1.2));
+    setO(tree, .55 * rmp(t, .6, 1.4) * (1 - rmp(t, tT, tT + .8))); setO(treeT, rmp(t, .9, 1.6) * (1 - rmp(t, tT, tT + .8)));
+    setO(ttl, rmp(t, .2, .9) * (1 - rmp(t, tW - .4, tW + .1)));
+    setO(doc, rmp(t, tW + .3, tW + .8) * (1 - rmp(t, tR, tR + .6))); doc.lift(bmp(t, tW + .9, tW + 1.5) * .4);
+    setO(bub, rmp(t, tW + 1.4, tW + 1.8) * (1 - rmp(t, tR, tR + .6)));
+    setO(rows[0], rmp(t, tW + 4.8, tW + 5.3) * (1 - rmp(t, tR - .2, tR + .3)));
+    setO(rows[1], rmp(t, tW + 6.9, tW + 7.4) * (1 - rmp(t, tR - .2, tR + .3)));
+    badges.forEach((b, i) => {
+      const k = io(rmp(t, tT + .1, tT + 1.3));
+      pose(b, lrp(BX[i], tgt[i][0], k), lrp(300, tgt[i][1], k), rmp(t, BT[i], BT[i] + .3), 1 + .25 * bmp(t, BT[i], BT[i] + .5));
+    });
+    const kt = rmp(t, tT + 1.1, tT + 1.8);
+    ['a', 'b', 'c'].forEach(k => tri.show(k, kt));
+    tri.show('assoc', rmp(t, tT + 1.6, tT + 2.4)).show('ca', rmp(t, tT + 1.9, tT + 2.7)).show('cb', rmp(t, tT + 2.1, tT + 2.9));
+  }, D);
+}],
+
+/* ---------- ind ---------- */
+['ind', 'The independent variable', (m, D) => {
+  const p = panel(0), tE = m('ex'), tN = m('names'), tV = m('vals');
+  const B = roleBox(p, IND);
+  // the researcher decides the value for each group
+  const R0 = G(p);
+  const res = personToken(R0, { x: 1185, y: 290, h: 112, prop: 'clipboard' });
+  const resT = lbl(R0, 'the researcher decides', 1185, 190, { size: 24, weight: 700, fill: SC.independent });
+  const ar = [arw(R0, [1140, 352], [1030, 432], { color: SC.independent }), arw(R0, [1230, 352], [1340, 432], { color: SC.independent })];
+  const gx = [1000, 1370];
+  gx.forEach(x => tokenGroup(R0, x, 640));
+  const ET = [tE, tE + 3.7, tE + 7.7];
+  const EX = [[['pill', 'new drug'], ['pill', 'standard drug']], [['dumbbell', '30 min a day'], ['dumbbell', '60 min a day']], [['school', 'traditional'], ['computer', 'online']]];
+  const exIcons = EX.map(pair => pair.map(([ic], j) => statIcon(R0, ic, { x: gx[j], y: 480, size: 58, color: j ? SC.cream : SC.independent, o: 0 })));
+  const exT = [0, 1].map(j => stepTxt(R0, EX.map(([a, b], i) => [ET[i], (j ? b : a)[1]]), { x: gx[j], y: 552, size: 25 }));
+  const note = G(p, { o: 0 });
+  statIcon(note, 'cup', { x: 880, y: 784, size: 56, color: SC.independent });
+  T(note, 'nobody assigns it: people were', { x: 930, y: 776, size: 24, weight: 700 });
+  T(note, 'already exposed (coffee drinking)', { x: 930, y: 808, size: 24, weight: 700, fill: SC.dim });
+  const NT = [tN + 1.4, tN + 2.2, tN + 3.0], VT = [tV + .5, tV + 1.3, tV + 2.3];
+  clockRun(t => {
+    setO(B.g, rmp(t, .1, .6));
+    setO(B.sub, rmp(t, 2.4, 2.8)); setO(B.def, rmp(t, 5.2, 5.6));
+    B.gadget.set(-50 + 100 * Math.min(1, Math.max(0, (t - 5.4) / 1.6)) * (1 - rmp(t, 7, 8.2)) + 50 * Math.sin(Math.PI * rmp(t, tE + 10.9, tE + 13.3)));
+    B.ex.forEach((r, i) => pose(r, -30 * (1 - io(rmp(t, ET[i], ET[i] + .5))), 0, rmp(t, ET[i], ET[i] + .4)));
+    [B.namesL, ...B.names].forEach(e => setO(e, rmp(t, tN, tN + .4)));
+    B.names.forEach((c, i) => c.lit(hld(t, NT[i], NT[i] + 1.6)));
+    [B.valsL, ...B.vals].forEach((e, i) => setO(e, rmp(t, i ? VT[i - 1] : tV, (i ? VT[i - 1] : tV) + .35)));
+    // the right side: the researcher sets each group's value
+    setO(R0, rmp(t, 5.1, 5.7) * (1 - .7 * rmp(t, tN, tN + .6)));
+    res.glow(hld(t, tE + 10.8, tE + 13.8));
+    setO(resT, rmp(t, 5.4, 5.9));
+    ar.forEach((a, j) => a.set(rmp(t, 6 + .3 * j, 6.8 + .3 * j)));
+    EX.forEach((_, i) => exIcons[i].forEach(e => setO(e, stepO(t, ET, i))));
+    exT.forEach(e => e.set(t));
+    setO(note, rmp(t, tN + 3.6, tN + 4.1));
+  }, D);
+}],
+
+/* ---------- dep ---------- */
+['dep', 'The dependent variable', (m, D) => {
+  const p = panel(0), tE = m('ex'), tN = m('names'), tV = m('vals');
+  const A = roleBox(p, IND); put(A.g, { o: .4 }); A.gadget.set(50);
+  A.names.forEach(c => c.lit(0));
+  const B = roleBox(p, DEP);
+  const dp = arw(p, [776, 268], [826, 268], { color: SC.cream, w: 5, head: 16 });
+  const ET = [tE, tE + 2.5, tE + 5.1], NT = [tN + 1.3, tN + 2.0, tN + 2.7], VT = [tV + 2.4, tV + 3.4, tV + 4.3];
+  clockRun(t => {
+    setO(B.g, rmp(t, .1, .6));
+    setO(B.sub, rmp(t, 1.6, 2.0)); setO(B.def, rmp(t, 3.6, 4.0));
+    B.gadget.set(rmp(t, 4.2, 5.2) * (.75 + .12 * Math.sin(Math.max(0, t - 5.2) * 2.4) * (1 - rmp(t, 5.2, 8))));
+    dp.set(rmp(t, 6.4, 7.2));
+    B.ex.forEach((r, i) => pose(r, 30 * (1 - io(rmp(t, ET[i], ET[i] + .5))), 0, rmp(t, ET[i], ET[i] + .4)));
+    [B.namesL, ...B.names].forEach(e => setO(e, rmp(t, tN, tN + .4)));
+    B.names.forEach((c, i) => c.lit(hld(t, NT[i], NT[i] + 1.5)));
+    [B.valsL, ...B.vals].forEach((e, i) => setO(e, rmp(t, i ? VT[i - 1] : tV, (i ? VT[i - 1] : tV) + .35)));
+  }, D);
+}],
+
+/* ---------- axis ---------- */
+['axis', 'One study on a graph', (m, D) => {
+  const p = panel(0), tG = m('graph'), tP = m('tip');
+  // the study: exercise duration → resting heart rate
+  const st1 = G(p, { o: 0 }); show(st1, .2, .5);
+  rbox(st1, 130, 170, 540, 120, { stroke: SC.independent, sw: 4 });
+  statIcon(st1, 'runner', { x: 200, y: 230, size: 66, color: SC.independent });
+  T(st1, 'Exercise duration', { x: 260, y: 226, size: 32, weight: 800 });
+  T(st1, 'minutes per day · independent', { x: 260, y: 262, size: 21, weight: 600, fill: SC.dim });
+  const st2 = G(p, { o: 0 });
+  rbox(st2, 130, 470, 540, 120, { stroke: SC.dependent, sw: 4 });
+  statIcon(st2, 'heart', { x: 200, y: 532, size: 62, color: SC.dependent });
+  T(st2, 'Resting heart rate', { x: 260, y: 526, size: 32, weight: 800 });
+  T(st2, 'beats per minute · dependent', { x: 260, y: 562, size: 21, weight: 600, fill: SC.dim });
+  const stG1 = mk('rect', { x: 124, y: 164, width: 552, height: 132, rx: 26, fill: 'none', stroke: SC.independent, 'stroke-width': 8, 'stroke-opacity': .45 }, p); put(stG1, { o: 0 });
+  const stG2 = mk('rect', { x: 124, y: 464, width: 552, height: 132, rx: 26, fill: 'none', stroke: SC.dependent, 'stroke-width': 8, 'stroke-opacity': .45 }, p); put(stG2, { o: 0 });
+  const main = arw(p, [400, 300], [400, 458], { color: SC.cream, w: 6, head: 22 });
+  const ce = lbl(p, 'cause → effect', 380, 388, { size: 24, anchor: 'end', fill: SC.cream, o: 0 });
+  // the graph: x and y axes; the labels fly from the boxes onto the axes
+  const xs = [10, 25, 40, 55, 70], ys = [79, 76, 72, 69, 66];
+  const sp = scatterPlot(p, { x: 1140, y: 410, w: 560, h: 400, xs, ys, xmin: 0, xmax: 80, ymin: 60, ymax: 85, color: SC.cream });
+  const xl = lbl(p, 'Exercise (minutes per day)', 0, 0, { size: 24, weight: 800, fill: SC.independent, o: 0 });
+  const yl = G(p, { o: 0 }); lbl(yl, 'Resting heart rate (beats/min)', 0, 8, { size: 24, weight: 800, fill: SC.dependent });
+  const xt = lbl(p, 'x axis: horizontal', 1452, 586, { size: 20, weight: 700, fill: SC.dim, anchor: 'end', o: 0 });
+  const yt = lbl(p, 'y axis: vertical', 870, 180, { size: 20, weight: 700, fill: SC.dim, anchor: 'start', o: 0 });
+  // the tip
+  const tip = lbl(p, 'Ask: which one depends on which?', 400, 100, { size: 30, weight: 800, fill: SC.sample, o: 0 });
+  const dep = lbl(p, 'heart rate depends on exercise', 400, 650, { size: 26, weight: 700, fill: SC.dependent, o: 0 });
+  const back = arw(p, [580, 458], [580, 300], { color: SC.dim, w: 5, head: 18, dash: '10 8' });
+  const bx = redCross(p, 580, 379, 16);
+  const tY = tG + 3.9;   // "and the dependent variable goes on the vertical y axis"
+  clockRun(t => {
+    setO(st2, rmp(t, 4.4, 4.9));
+    setO(stG1, hld(t, 2.2, 5.8) + hld(t, tG + .3, tG + 2.6)); setO(stG2, hld(t, 6.3, 9.8) + hld(t, tY, tY + 2.3));
+    main.set(rmp(t, 10.1, 11)); setO(ce, rmp(t, 10.6, 11));
+    const kx = out(rmp(t, tG + .9, tG + 1.6));
+    pose(xl, 1140, 690 + 24 * (1 - kx), kx);
+    setO(xt, rmp(t, tG + 2, tG + 2.4));
+    const ky = out(rmp(t, tY + .3, tY + 1));
+    put(yl, { x: r3(790 - 24 * (1 - ky)), y: 410, r: -90, o: r3(ky) });
+    setO(yt, rmp(t, tY + 1.6, tY + 2));
+    setO(sp, rmp(t, tG - .2, tG + .3));
+    sp.show(rmp(t, tY + 2.4, tY + 3.6));
+    setO(tip, rmp(t, tP, tP + .4));
+    setO(dep, rmp(t, tP + 3.5, tP + 3.9));
+    back.set(rmp(t, tP + 6, tP + 6.7)); setO(bx, rmp(t, tP + 6.8, tP + 7.1));
+  }, D);
+}],
+
+/* ---------- q1 ---------- */
+['q1', 'Quick check', (m, D) => {
+  const p = panel(0);
+  rbox(p, 70, 130, 500, 96, { stroke: SC.independent, sw: 4 });
+  statIcon(p, 'runner', { x: 130, y: 178, size: 54, color: SC.independent });
+  T(p, 'Exercise duration', { x: 180, y: 190, size: 28, weight: 800 });
+  rbox(p, 70, 330, 500, 96, { stroke: SC.dependent, sw: 4 });
+  statIcon(p, 'heart', { x: 130, y: 378, size: 50, color: SC.dependent });
+  T(p, 'Resting heart rate', { x: 180, y: 390, size: 28, weight: 800 });
+  arw(p, [320, 234], [320, 322], { color: SC.cream, w: 5 }).set(1);
+  path(p, 'M150 520V780H560', { stroke: SC.cream, 'stroke-width': 4, fill: 'none' });
+  lbl(p, '?', 355, 830, { size: 44, weight: 800, fill: SC.sample });
+  lbl(p, '?', 110, 660, { size: 44, weight: 800, fill: SC.sample });
+  lbl(p, 'horizontal axis', 355, 870, { size: 20, weight: 600, fill: SC.dim });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-axis', prompt: ['In a study of exercise duration and resting heart rate, which variable goes on the horizontal axis?'],
+  build: choice([['Resting heart rate'], ['Exercise duration'], ['Both of them'], ['Neither of them']], 1,
+    'Right. Exercise duration is the independent variable (the presumed cause), so it goes on the horizontal x axis.',
+    ['Resting heart rate is the outcome you measure: the dependent variable goes on the vertical y axis.', null,
+      'Each axis holds one variable: the independent one across, the dependent one up.',
+      'One of them does: ask which depends on which. Heart rate depends on exercise.']),
+}], done) }],
+
+/* ---------- conf ---------- */
+['conf', 'The confounding variable', (m, D) => {
+  const p = panel(0), tO = m('obscure'), tP = m('plain');
+  show(lbl(p, 'Confounding variable', 800, 78, { size: 42, weight: 800, fill: SC.confounder, o: 0 }), .2, .5);
+  const def = lbl(p, 'an extraneous variable, distributed unequally in the comparison groups', 800, 126, { size: 26, weight: 600, o: 0 });
+  // two comparison groups: amber = they have the something else
+  const gl = [['exposed', 210], ['not exposed', 500]];
+  const groups = gl.map(([, x]) => personField(p, { x, y: 470, layout: 'grid', n: 8, cols: 4, w: 240, h: 130, size: 46, color: SC.data }));
+  const AMB = [[0, 1, 2, 3, 4, 5], [0, 1]];
+  const gT = gl.map(([s1, x]) => lbl(p, s1, x, 370, { size: 26, weight: 800, fill: SC.independent, o: 0 }));
+  const cT = AMB.map((a, i) => lbl(p, `${a.length} of ${groups[i].n}`, gl[i][1], 580, { size: 26, weight: 800, fill: SC.confounder, o: 0 }));
+  const pl1 = lbl(p, 'the groups differ in something else too,', 355, 680, { size: 25, weight: 700, o: 0 });
+  const pl2 = lbl(p, 'and it also affects the outcome', 355, 716, { size: 25, weight: 700, fill: SC.confounder, o: 0 });
+  // the triangle: what we want to see, and the troublemaker underneath
+  const tri = studyTriangle(p, { x: 1130, y: 480, s: .8, labels: { a: ['Independent', 'exposure'], b: ['Dependent', 'outcome'], c: ['Confounder', 'the troublemaker'] } });
+  const [ax] = tri.pt('a', 'r'), [bx] = tri.pt('b', 'l'), [, ay] = tri.pt('a');
+  const fog = G(p, { x: (ax + bx) / 2, y: ay, o: 0 });
+  [[-60, 0, 120, 40], [40, -6, 110, 36], [0, 8, 150, 30]].forEach(([x, y, rx, ry]) => mk('ellipse', { cx: x, cy: y, rx, ry, fill: '#9fb0c6', 'fill-opacity': .32 }, fog));
+  const trueT = lbl(p, 'the true relationship?', (ax + bx) / 2, ay - 62, { size: 22, weight: 700, fill: SC.dim, o: 0 });
+  const q = lbl(p, '?', (ax + bx) / 2, ay + 110, { size: 90, weight: 800, fill: SC.sample, o: 0 });
+  clockRun(t => {
+    setO(def, rmp(t, 1.7, 2.2));
+    groups.forEach((g, i) => { setO(g, rmp(t, 3.6 + .3 * i, 4.1 + .3 * i)); g.mark(AMB[i], SC.confounder, rmp(t, 5.6, 6.4)); });
+    gT.forEach((e, i) => setO(e, rmp(t, 3.6 + .3 * i, 4.1 + .3 * i)));
+    cT.forEach(e => setO(e, rmp(t, 6.2, 6.6)));
+    tri.show('a', rmp(t, .3, .8)).show('b', rmp(t, .3, .8)).show('assoc', rmp(t, .6, 1.4));
+    tri.show('c', rmp(t, .9, 1.4)).glow('c', hld(t, .9, 3.2) + hld(t, tP + 3.6, tP + 6.6));
+    tri.show('ca', rmp(t, 6.3, 7.1)).show('cb', rmp(t, tP + 3.7, tP + 4.5));
+    tri.glow('ca', hld(t, 6.3, 8.0)).glow('cb', hld(t, tP + 3.7, tP + 6.6));
+    pose(fog, (ax + bx) / 2 + 14 * Math.sin(t * .9), ay, .9 * rmp(t, tO + 2.6, tO + 3.6));
+    setO(trueT, rmp(t, tO + 4.2, tO + 4.6));
+    setO(pl1, rmp(t, tP + 1.2, tP + 1.6)); setO(pl2, rmp(t, tP + 3.6, tP + 4));
+    setO(q, rmp(t, tP + 6.9, tP + 7.3));
+  }, D);
+}],
+
+/* ---------- coffee ---------- */
+['coffee', 'Coffee, smoking and heart disease', (m, D) => {
+  const p = panel(0), tS = m('smoke'), tN = m('nums'), tR = m('risk'), tX = m('strat');
+  const hyp = lbl(p, 'Hypothesis: coffee drinkers have more heart disease', 800, 62, { size: 30, weight: 800, o: 0 });
+  const GX = [420, 1180], GR = [DRINK, NODRINK];
+  const heads = [['Coffee drinkers', SC.independent], ['Non-drinkers', SC.dim]].map(([s1, c], i) => {
+    const g = G(p, { o: 0 });
+    statIcon(g, i ? 'house' : 'cup', { x: GX[i] - 120, y: 124, size: 42, color: c });
+    T(g, s1, { x: GX[i] - 88, y: 134, size: 28, weight: 800, fill: c === SC.dim ? SC.cream : c });
+    return g;
+  });
+  const nT = GR.map((gr, i) => lbl(p, `n = ${gr.n}`, i ? GX[i] + 170 : GX[i] - 170, 470, { size: 24, weight: 800, fill: SC.dim, anchor: i ? 'start' : 'end', o: 0 }));
+  const flds = GX.map(x => personField(p, { x, y: 320, layout: 'grid', n: 100, cols: 10, w: 300, h: 320, size: 24, color: SC.data }));
+  // smoking: the confounder (counted from the grids' amber tokens)
+  const smT = GR.map((gr, i) => lbl(p, `smokers: ${gr.sm.length}`, GX[i], 512, { size: 25, weight: 800, fill: SC.confounder, o: 0 }));
+  const cig = G(p, { o: 0 });
+  statIcon(cig, 'cigarette', { x: 800, y: 210, size: 70, color: SC.confounder });
+  lbl(cig, 'smoking:', 800, 272, { size: 26, weight: 800, fill: SC.confounder });
+  lbl(cig, 'a confounder', 800, 304, { size: 26, weight: 800, fill: SC.confounder });
+  // the risk rule (made-up numbers)
+  const rule = G(p, { o: 0 });
+  rbox(rule, 615, 350, 370, 150, { stroke: SC.cardEdge, sw: 2.5, rx: 18 });
+  lbl(rule, 'heart disease strikes', 800, 384, { size: 22, weight: 700, fill: SC.dim });
+  const rS = lbl(rule, `${pc(RISK.smokers)} of smokers`, 800, 422, { size: 26, weight: 800, fill: SC.confounder, o: 0 });
+  const rN = lbl(rule, `${pc(RISK.non)} of non-smokers`, 800, 458, { size: 26, weight: 800, o: 0 });
+  lbl(rule, 'made-up numbers', 800, 486, { size: 18, weight: 600, fill: SC.dim });
+  // cases: counted from the rings
+  const caT = GR.map((gr, i) => lbl(p, `heart disease: ${gr.cases} of ${gr.n}`, GX[i], 546, { size: 25, weight: 800, fill: SC.dependent, o: 0 }));
+  // within each stratum (outer sides)
+  const strT = [
+    [lbl(p, `${DRINK.hs.length} of ${DRINK.sm.length} = ${pc(DRINK.pS)}`, 250, 266, { size: 24, weight: 800, fill: SC.confounder, anchor: 'end', o: 0 }),
+      lbl(p, `${DRINK.hn.length} of ${DRINK.ns.length} = ${pc(DRINK.pN)}`, 250, 426, { size: 24, weight: 800, anchor: 'end', o: 0 })],
+    [lbl(p, `${NODRINK.hs.length} of ${NODRINK.sm.length} = ${pc(NODRINK.pS)}`, 1350, 202, { size: 24, weight: 800, fill: SC.confounder, anchor: 'start', o: 0 }),
+      lbl(p, `${NODRINK.hn.length} of ${NODRINK.ns.length} = ${pc(NODRINK.pN)}`, 1350, 346, { size: 24, weight: 800, anchor: 'start', o: 0 })],
+  ];
+  // the bars: two totals, then split by smoking into four
+  const BASE = 830, PX = 7.5, BW = 100;
+  const baseL = path(p, `M380 ${BASE}H1220`, { stroke: SC.cream, 'stroke-width': 3 }, { o: 0 });
+  const BARS = [
+    { c: SC.independent, x0: 690, x1: 470, v0: DRINK.pct, v1: DRINK.pS }, { c: SC.independent, x0: 690, x1: 930, v0: DRINK.pct, v1: DRINK.pN },
+    { c: SC.dim, x0: 910, x1: 590, v0: NODRINK.pct, v1: NODRINK.pS }, { c: SC.dim, x0: 910, x1: 1050, v0: NODRINK.pct, v1: NODRINK.pN },
+  ].map(b => ({ ...b, el: path(p, 'M0 0', { fill: b.c }), lab: lbl(p, pc(b.v1), b.x1, 0, { size: 24, weight: 800, o: 0 }) }));
+  const totL = [[DRINK, 690], [NODRINK, 910]].map(([gr, x]) => lbl(p, pc(gr.pct), x, BASE - gr.pct * PX - 14, { size: 28, weight: 800, o: 0 }));
+  const totN = [['drinkers', 690, SC.independent], ['non-drinkers', 910, SC.dim]].map(([s1, x, c]) => lbl(p, s1, x, BASE + 30, { size: 21, weight: 700, fill: c === SC.dim ? SC.cream : c, o: 0 }));
+  const ratio = lbl(p, `almost double: × ${sFmt(RATIO, 2)}`, 800, BASE - DRINK.pct * PX - 66, { size: 26, weight: 800, fill: SC.sample, o: 0 });
+  const clN = [['smokers', 530, SC.confounder], ['non-smokers', 990, SC.cream]].map(([s1, x, c]) => lbl(p, s1, x, BASE + 30, { size: 22, weight: 800, fill: c, o: 0 }));
+  const same = [[530, DRINK.pS, tX + .6], [990, DRINK.pN, tX + 5.4]].map(([x, v, t0]) => ({ e: lbl(p, 'the same', x, BASE - v * PX - 56, { size: 22, weight: 800, fill: SC.good, o: 0 }), t0 }));
+  const leg = G(p, { o: 0 });
+  [['coffee drinkers', SC.independent], ['non-drinkers', SC.dim]].forEach(([s1, c], i) => { mk('rect', { x: 1110, y: 640 + i * 34, width: 22, height: 22, rx: 4, fill: c }, leg); T(leg, s1, { x: 1142, y: 658 + i * 34, size: 20, weight: 700 }); });
+  const nada = lbl(p, 'Verdict: the coffee did nothing', 800, 62, { size: 30, weight: 800, fill: SC.good, o: 0 });
+  const tRings = tN + 9.4 + 2.2;
+  clockRun(t => {
+    setO(hyp, rmp(t, .2, .7) * (1 - rmp(t, tX + 8.8, tX + 9.2)));
+    heads.forEach((g, i) => setO(g, rmp(t, 2.4 + .4 * i, 2.9 + .4 * i)));
+    flds.forEach((f, i) => {
+      setO(f, rmp(t, 2.6 + .4 * i, 3.4 + .4 * i));
+      const gr = GR[i], kS = rmp(t, tS + .4 + .3 * i, tS + 2.2 + .3 * i), nS = Math.round(kS * gr.sm.length);
+      f.mark(gr.sm.slice(0, nS), SC.confounder, 1);
+      f.ring([...gr.hs, ...gr.hn], rmp(t, tRings, tRings + .8), SC.dependent);
+    });
+    nT.forEach(e => setO(e, rmp(t, tN + 2.1, tN + 2.5)));
+    smT.forEach((e, i) => setO(e, rmp(t, tN + 5.6 + 1.4 * i, tN + 6 + 1.4 * i)));
+    setO(cig, rmp(t, tS + 3, tS + 3.5)); pose(cig, 0, 0, null, 1 + .06 * bmp(t, tS + 5.6, tS + 6.6));
+    setO(rule, rmp(t, tN + .2, tN + .7));
+    setO(rS, rmp(t, tN + 9.4 + 1.2, tN + 9.4 + 1.6)); setO(rN, rmp(t, tN + 9.4 + 3.0, tN + 9.4 + 3.4));
+    caT.forEach((e, i) => setO(e, rmp(t, tR + 1.6 + 2 * i, tR + 2 + 2 * i)));
+    // bars
+    setO(baseL, rmp(t, tR, tR + .4));
+    const ks = io(rmp(t, tX + .4, tX + 1.8));
+    BARS.forEach((b, i) => {
+      const grow = out(rmp(t, tR + 1.6 + (i >= 2 ? 2 : 0), tR + 2.6 + (i >= 2 ? 2 : 0)));
+      const hh = lrp(b.v0, b.v1, ks) * PX * grow, x = lrp(b.x0, b.x1, ks), w = lrp(BW, BW * .95, ks);
+      const d = hh > .3 ? `M${(x - w / 2).toFixed(1)} ${BASE}V${(BASE - hh).toFixed(1)}H${(x + w / 2).toFixed(1)}V${BASE}Z` : 'M0 0';
+      if (b.el._d !== d) { b.el.setAttribute('d', d); b.el._d = d; }
+      pose(b.lab, b.x1, BASE - b.v1 * PX - 14, rmp(t, tX + 1.9, tX + 2.3));
+    });
+    totL.forEach((e, i) => setO(e, rmp(t, tR + 2.4 + 2 * i, tR + 2.8 + 2 * i) * (1 - rmp(t, tX + .05, tX + .35))));
+    totN.forEach((e, i) => setO(e, rmp(t, tR + 1.6 + 2 * i, tR + 2 + 2 * i) * (1 - rmp(t, tX + .05, tX + .35))));
+    setO(ratio, rmp(t, tR + 6.4, tR + 6.9) * (1 - rmp(t, tX + .05, tX + .35)));
+    clN.forEach(e => setO(e, rmp(t, tX + 1.9, tX + 2.3)));
+    setO(leg, rmp(t, tX + 1.9, tX + 2.3));
+    same.forEach(({ e, t0 }) => setO(e, rmp(t, t0 + 1.6, t0 + 2)));
+    setO(strT[0][0], rmp(t, tX + 1.2, tX + 1.6)); setO(strT[1][0], rmp(t, tX + 1.6, tX + 2));
+    setO(strT[0][1], rmp(t, tX + 5.4, tX + 5.8)); setO(strT[1][1], rmp(t, tX + 5.8, tX + 6.2));
+    setO(nada, rmp(t, tX + 9.3, tX + 9.7));
+  }, D);
+}],
+
+/* ---------- tri ---------- */
+['tri', 'The slide’s triangle', (m, D) => {
+  const p = panel(0), tD = m('dash'), tC = m('conf'), tR = m('rule');
+  show(lbl(p, 'Coffee, heart disease and smoking', 800, 70, { size: 32, weight: 800, fill: SC.dim, o: 0 }), .2, .5);
+  const tri = studyTriangle(p, { x: 800, y: 470, labels: TRI_LABELS });
+  const ic = [['cup', 'a', -205, 0, SC.independent], ['heart', 'b', 205, 0, SC.dependent], ['cigarette', 'c', -215, 0, SC.confounder]].map(([k, n, dx, dy, c]) => { const [x, y] = tri.pt(n); return statIcon(p, k, { x: x + dx, y: y + dy, size: 80, color: c, o: 0 }); });
+  const [, ay] = tri.pt('a');
+  const assocT = lbl(p, 'the association we think we see', 800, ay - 24, { size: 22, weight: 700, fill: SC.cream, o: 0 });
+  const both = lbl(p, 'related to both', 800, 470, { size: 30, weight: 800, fill: SC.confounder, o: 0 });
+  const [cx, cy] = tri.pt('c'), [ax2, ay2] = tri.pt('a'), [bx2, by2] = tri.pt('b');
+  const l1 = lbl(p, 'related to the exposure', (cx + ax2) / 2 - 40, (cy + ay2) / 2 + 10, { size: 24, weight: 800, fill: SC.confounder, anchor: 'end', o: 0 });
+  const l2 = lbl(p, 'affects the outcome', (cx + bx2) / 2 + 40, (cy + by2) / 2 + 10, { size: 24, weight: 800, fill: SC.confounder, anchor: 'start', o: 0 });
+  clockRun(t => {
+    tri.show('a', rmp(t, 1.9, 2.4)).show('b', rmp(t, 5.6, 6.1)).show('assoc', rmp(t, tD + .2, tD + 1.2));
+    tri.show('c', rmp(t, tC + .1, tC + .6)).show('ca', rmp(t, tC + 2.4, tC + 3.2)).show('cb', rmp(t, tC + 3.9, tC + 4.7));
+    tri.glow('a', hld(t, 1.9, 5.3)).glow('b', hld(t, 5.6, 8.7)).glow('c', hld(t, tC + .1, tC + 2.2));
+    tri.glow('assoc', hld(t, tD + .2, tD + 3));
+    tri.glow('ca', hld(t, tR + 1.2, tR + 3.4)).glow('cb', hld(t, tR + 3.3, tR + 5.6));
+    setO(ic[0], rmp(t, 2.1, 2.6)); setO(ic[1], rmp(t, 5.8, 6.3)); setO(ic[2], rmp(t, tC + .3, tC + .8));
+    setO(assocT, rmp(t, tD + .6, tD + 1));
+    setO(both, rmp(t, tC + 5.3, tC + 5.7) * (1 - rmp(t, tR, tR + .3)));
+    setO(l1, rmp(t, tR + 1.2, tR + 1.6)); setO(l2, rmp(t, tR + 3.3, tR + 3.7));
+  }, D);
+}],
+
+/* ---------- bmi ---------- */
+['bmi', 'A second example: obesity', (m, D) => {
+  const p = panel(0), tO = m('ob'), tN = m('note');
+  const hd = stepTxt(p, [[0, 'Coffee, heart disease and smoking'], [.9, 'Activity, blood pressure and obesity']], { x: 800, y: 70, size: 32, fill: SC.dim, weight: 800 });
+  const tri = studyTriangle(p, { x: 800, y: 470 });
+  const ICN = [['cup', 'sofa', 'a', -205, SC.independent], ['heart', 'cuff', 'b', 205, SC.dependent], ['cigarette', 'scale', 'c', -215, SC.confounder]];
+  const icons = ICN.map(([k0, k1, n, dx, c]) => { const [x, y] = tri.pt(n); return [statIcon(p, k0, { x: x + dx, y, size: 80, color: c }), statIcon(p, k1, { x: x + dx, y, size: 80, color: c, o: 0 })]; });
+  const [cx, cy] = tri.pt('c'), [ax2, ay2] = tri.pt('a'), [bx2, by2] = tri.pt('b');
+  const l1 = lbl(p, 'less active → higher BMI', (cx + ax2) / 2 - 40, (cy + ay2) / 2 + 10, { size: 24, weight: 800, fill: SC.confounder, anchor: 'end', o: 0 });
+  const l2 = lbl(p, 'higher BMI → higher blood pressure', (cx + bx2) / 2 + 40, (cy + by2) / 2 + 10, { size: 24, weight: 800, fill: SC.confounder, anchor: 'start', o: 0 });
+  // some of the link belongs to body weight
+  const nb = G(p, { o: 0 });
+  lbl(nb, 'the link between inactivity and blood pressure', 800, 770, { size: 24, weight: 700 });
+  const bar = path(nb, 'M0 0', { fill: SC.confounder });
+  mk('rect', { x: 500, y: 790, width: 600, height: 30, rx: 8, fill: SC.card, stroke: SC.cardEdge, 'stroke-width': 2.5 }, nb);
+  nb.appendChild(bar);
+  lbl(nb, 'partly body weight', 1120, 814, { size: 22, weight: 800, fill: SC.confounder, anchor: 'start' });
+  clockRun(t => {
+    hd.set(t);
+    const kr = rmp(t, .2, 1.6);
+    ['a', 'b', 'c'].forEach(n => tri.relabel(n, TRI_LABELS[n], BMI_LABELS[n], kr));
+    icons.forEach(([a, b]) => { setO(a, 1 - rmp(t, .2, .7)); setO(b, rmp(t, .9, 1.4)); });
+    tri.glow('a', hld(t, 1.6, 4.6)).glow('b', hld(t, 4.6, 8.2)).glow('c', hld(t, tO, tO + 3.6));
+    tri.glow('ca', hld(t, tO + 3.9, tO + 7.4)).glow('cb', hld(t, tO + 7.6, tO + 10.8));
+    setO(l1, rmp(t, tO + 3.9, tO + 4.3)); setO(l2, rmp(t, tO + 7.6, tO + 8));
+    setO(nb, rmp(t, tN + .2, tN + .6));
+    const fw = 600 * .45 * io(rmp(t, tN + 1.5, tN + 3.2)), d = fw > .5 ? `M${(1100 - fw).toFixed(1)} 790H1092Q1100 790 1100 798V812Q1100 820 1092 820H${(1100 - fw).toFixed(1)}Z` : 'M0 0';
+    if (bar._d !== d) { bar.setAttribute('d', d); bar._d = d; }
+  }, D);
+}],
+
+/* ---------- q2 ---------- */
+['q2', 'Quick check', (m, D) => {
+  const p = panel(0);
+  const tri = studyTriangle(p, { x: 330, y: 450, s: .7, w: 780, h: 400, labels: { a: ['Smoking', 'exposure'], b: ['Lung cancer', 'outcome'], c: ['Age'] } });
+  tri.glow('c', 1);
+  lbl(p, 'linked to both?', 330, 250, { size: 26, weight: 800, fill: SC.confounder });
+  lbl(p, 'a study of smoking and lung cancer', 330, 660, { size: 22, weight: 600, fill: SC.dim });
+}, { ask: done => quiz(SIDE, [{
+  id: 'c-age', prompt: ['Age is associated with both smoking habits and lung cancer risk. In a study of smoking and lung cancer, age is the:'],
+  build: choice([['Dependent variable'], ['Independent variable'], ['Confounding variable'], ['Outcome variable']], 2,
+    'Right. Age is linked to the exposure (smoking) and to the outcome (lung cancer): a confounding variable.',
+    ['The dependent variable is the outcome you measure: here that is lung cancer.',
+      'The independent variable is the exposure: here that is smoking.', null,
+      'The outcome is lung cancer. Age is a third variable linked to both.']),
+}], done) }],
+
+/* ---------- wrap ---------- */
+['wrap', 'Summary', (m, D) => {
+  const p = panel(0), t2 = m('w2'), t3 = m('w3'), t4 = m('w4');
+  show(lbl(p, 'Summary: three jobs in a study', 800, 64, { size: 32, weight: 800, fill: SC.dim, o: 0 }), .2, .5);
+  const tri = studyTriangle(p, { x: 530, y: 470, s: .8, labels: { a: ['Independent', 'cause · exposure'], b: ['Dependent', 'outcome · effect'], c: ['Confounder', 'linked to both'] } });
+  const tree = variableTree(p, { x: 1260, y: 470, s: .46 });
+  const treeT = lbl(p, 'lesson one: kinds of variable', 1260, 330, { size: 21, weight: 700, fill: SC.dim, o: 0 });
+  const [ax, ay] = tri.pt('a', 't'), [bx, by] = tri.pt('b', 't'), [cx, cy] = tri.pt('c', 'b');
+  const tA = lbl(p, 'set or choose it · x axis', ax, ay - 22, { size: 23, weight: 800, fill: SC.independent, o: 0 });
+  const tB = lbl(p, 'measure it · y axis', bx, by - 22, { size: 23, weight: 800, fill: SC.dependent, o: 0 });
+  const tC = lbl(p, 'can obscure the true relationship', cx, cy + 34, { size: 23, weight: 800, fill: SC.confounder, o: 0 });
+  const qm = G(p, { x: 530, y: 470, o: 0 });
+  lbl(qm, '?', 0, 30, { size: 110, weight: 800, fill: SC.sample });
+  const qT = lbl(p, 'a third variable behind both?', 530, 740, { size: 30, weight: 800, fill: SC.sample, o: 0 });
+  clockRun(t => {
+    setO(tri, rmp(t, .2, .8)); setO(tree, rmp(t, .5, 1.1)); setO(treeT, rmp(t, .8, 1.2));
+    tree.states({}, 1, 'lit');
+    tri.glow('a', hld(t, 1.4, t2)).glow('b', hld(t, t2, t3)).glow('c', hld(t, t3, t4 + 6.5));
+    tri.glow('ca', hld(t, t3 + .3, t4)).glow('cb', hld(t, t3 + .3, t4));
+    setO(tA, rmp(t, 4.9, 5.3)); setO(tB, rmp(t, t2 + 2.3, t2 + 2.7)); setO(tC, rmp(t, t3 + 1.6, t3 + 2));
+    pose(qm, 530, 470 - 12 * Math.sin(Math.max(0, t - t4) * 2.2), rmp(t, t4 + 2.4, t4 + 2.9));
+    setO(qT, rmp(t, t4 + 3.2, t4 + 3.6));
+  }, D);
+}],
+
+/* ---------- final1 ---------- */
+['final1', 'Chapter practice', (m, D) => {
+  const p = panel(0), pics = {}, at = (k, f) => { const g = G(p, { o: 0 }); f(g); pics[k] = g; };
+  const frame = g => rbox(g, 980, 90, 580, 720);
+  const cap = (g, s1, c = SC.cream) => lbl(g, s1, 1270, 770, { size: 25, weight: 700, fill: c });
+  at('ind', g => {
+    frame(g);
+    rbox(g, 1060, 180, 420, 330, { stroke: SC.independent, sw: 4 });
+    knob(g, { x: 1270, y: 330, r: 80 }).set(40);
+    lbl(g, 'turned by the researcher', 1270, 470, { size: 22, fill: SC.dim });
+    tokenGroup(g, 1150, 620, SC.independent); tokenGroup(g, 1390, 620);
+    cap(g, 'which variable is this?');
+  });
+  at('roles', g => {
+    frame(g);
+    rbox(g, 1030, 170, 480, 150, { stroke: SC.independent, sw: 4 });
+    lbl(g, 'you choose it', 1270, 262, { size: 30, weight: 800, fill: SC.independent });
+    arw(g, [1270, 340], [1270, 440], { color: SC.cream, w: 6, head: 22 }).set(1);
+    rbox(g, 1030, 460, 480, 150, { stroke: SC.dependent, sw: 4 });
+    lbl(g, 'you measure it', 1270, 552, { size: 30, weight: 800, fill: SC.dependent });
+    cap(g, 'chosen, or measured?');
+  });
+  at('axis', g => {
+    frame(g);
+    path(g, 'M1080 170V620H1500', { stroke: SC.cream, 'stroke-width': 4, fill: 'none' });
+    lbl(g, '?', 1040, 410, { size: 44, weight: 800, fill: SC.sample });
+    lbl(g, '?', 1290, 680, { size: 44, weight: 800, fill: SC.sample });
+    cap(g, 'where does the outcome go?');
+  });
+  at('conf', g => {
+    frame(g);
+    studyTriangle(g, { x: 1270, y: 400, s: .7, w: 760, h: 400, labels: { a: ['Exposure'], b: ['Outcome'], c: ['?'] } }).glow('c', 1);
+    cap(g, 'what is the third box?');
+  });
+  at('age', g => {
+    frame(g);
+    [['younger', 1130, [0, 1]], ['older', 1410, [0, 1, 2, 3, 4]]].forEach(([s1, x, sm]) => {
+      lbl(g, s1, x, 200, { size: 28, weight: 800, fill: SC.confounder });
+      personField(g, { x, y: 340, layout: 'grid', n: 8, cols: 2, w: 110, h: 220, size: 40, color: SC.data }).mark(sm, SC.confounder, 1);
+      lbl(g, `${sm.length} of 8 smoke`, x, 500, { size: 24, weight: 700 });
+    });
+    statIcon(g, 'cigarette', { x: 1270, y: 600, size: 70, color: SC.confounder });
+    cap(g, 'age differs between smokers and non-smokers');
+  });
+  at('tri', g => {
+    frame(g);
+    const tr = studyTriangle(g, { x: 1270, y: 420, s: .7, w: 760, h: 400, labels: { a: ['?'], b: ['?'], c: ['?'] } });
+    [['cup', 'a', SC.independent], ['heart', 'b', SC.dependent], ['cigarette', 'c', SC.confounder]].forEach(([k, n, c]) => { const [x, y] = tr.pt(n); statIcon(g, k, { x, y: y + (n === 'c' ? 96 : -90), size: 60, color: c }); });
+    cap(g, 'coffee, heart disease, smoking');
+  });
+  at('bmi', g => {
+    frame(g);
+    const tr = studyTriangle(g, { x: 1270, y: 420, s: .7, w: 760, h: 400, labels: { a: ['Less activity'], b: ['High BP'], c: ['?'] } });
+    [['sofa', 'a', SC.independent], ['cuff', 'b', SC.dependent], ['scale', 'c', SC.confounder]].forEach(([k, n, c]) => { const [x, y] = tr.pt(n); statIcon(g, k, { x, y: y + (n === 'c' ? 96 : -90), size: 60, color: c }); });
+    cap(g, 'where does obesity sit?');
+  });
+  at('cont', g => {
+    frame(g);
+    variableTree(g, { x: 1270, y: 330, s: .45 }).states({ continuous: 'lit', quantitative: 'lit', variable: 'lit' }, 1, 'dim');
+    statIcon(g, 'ruler', { x: 1270, y: 560, size: 150, color: SC.continuous });
+    cap(g, 'measured on a smooth scale');
+  });
+  S.pics = key => Object.entries(pics).forEach(([k, g]) => put(g, { o: k === key ? 1 : 0 }));
+  S.pics('ind');
+}, { ask: done => quiz(PRACTICE, [
+  { id: 'p-ind', prompt: ['The variable that is manipulated or changed by the researcher is called the:'],
+    build: withPic('ind', choice([['dependent variable'], ['independent variable'], ['confounding variable'], ['outcome variable']], 1,
+      'Right. The researcher changes, sets or chooses the independent variable.',
+      ['The dependent variable is measured, not set by the researcher.', null,
+        'A confounder is not set by the researcher: it sneaks in, linked to both.',
+        'The outcome is the dependent variable: it is measured.'])) },
+  { id: 'p-roles', prompt: ['Pick the role of each variable.'],
+    build: withPic('roles', grid([
+      { parts: ['type of drug'], ans: ['i'], why: 'You choose it.' },
+      { parts: ['blood pressure'], ans: ['d'], why: 'You measure it.' },
+      { parts: ['minutes of exercise a day'], ans: ['i'], why: 'You set it.' },
+      { parts: ['resting heart rate'], ans: ['d'], why: 'You measure it.' },
+    ], [['i', 'independent', null, 'I'], ['d', 'dependent', null, 'D']], { multi: false, text: true })) },
+  { id: 'p-axis', prompt: ['On a graph, the dependent variable goes on the:'],
+    build: withPic('axis', choice([['horizontal x axis'], ['either axis'], ['vertical y axis'], ['neither axis']], 2,
+      'Right. The dependent variable, the outcome, goes up the vertical y axis.',
+      ['The horizontal x axis is for the independent variable.',
+        'There is a rule: independent across, dependent up.', null,
+        'It does go on an axis: the vertical one.'])) },
+  { id: 'p-conf', prompt: ['Which describes a confounding variable?'],
+    build: withPic('conf', choice([['a variable the researcher sets'], ['a variable measured with an unreliable scale'], ['a variable made only of categories'], ['a variable related to both the exposure and the outcome, which can obscure their true relationship']], 3,
+      'Right. A confounder is linked to both, so it can hide or fake the true relationship.',
+      ['That is the independent variable.', 'That is measurement error, not confounding.', 'Being categorical says nothing about its role in the study.', null])) },
+  { id: 'p-age', prompt: ['A researcher studies smoking and lung cancer. Age is linked to both smoking habits and lung cancer risk. In this study, age is a:'],
+    build: withPic('age', choice([['confounding variable'], ['dependent variable'], ['independent variable'], ['outcome variable']], 0,
+      'Right. Age is related to the exposure and to the outcome: a confounder.',
+      [null, 'The dependent variable is lung cancer.', 'The independent variable is smoking.', 'The outcome is lung cancer.'])) },
+  { id: 'p-tri', prompt: ['Coffee drinking and heart disease: give each variable its job.'],
+    build: withPic('tri', grid([
+      { parts: ['coffee drinking'], ans: ['i'], why: 'The exposure.' },
+      { parts: ['heart disease'], ans: ['d'], why: 'The outcome.' },
+      { parts: ['smoking'], ans: ['c'], why: 'Linked to both.' },
+    ], [['i', 'independent', null, 'I'], ['d', 'dependent', null, 'D'], ['c', 'confounder', null, 'C']], { multi: false, text: true })) },
+  { id: 'p-bmi', prompt: ['Less physical activity is linked to high blood pressure, and obesity is linked to both. What is obesity (body mass index) here?'],
+    build: withPic('bmi', choice([['the independent variable'], ['the dependent variable'], ['a confounder'], ['the outcome']], 2,
+      'Right. Obesity is linked to inactivity and raises blood pressure: a confounder.',
+      ['The independent variable is physical activity.', 'The dependent variable is blood pressure.', null, 'The outcome is blood pressure.'])) },
+  { id: 'p-cont', prompt: ['Which is a continuous quantitative variable?'],
+    build: withPic('cont', choice([['number of students in a class'], ['height'], ['grade on a test'], ['gender']], 1,
+      'Right. Height is measured, and it can take any value on a smooth scale.',
+      ['Counted in whole numbers: discrete.', null, 'A score, not measured on a continuum.', 'Categories: qualitative.'])) },
+], done, 'Chapter practice') }],
+
+['finish', 'Finished', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+// The practice screen: the card on the left, the question's picture on the right (final1 draws it).
+function withPic(key, build) { return (body, api) => { S.pics?.(key); return build(body, api); }; }
+
+boot();
+</script>
+</body>
+</html>

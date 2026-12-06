@@ -12,7 +12,7 @@ This project builds an animated, narrated study guide with the vendored **Paperm
 
 ## The Biology book
 
-There are two lesson books, Biology and Biochemistry (next section). The first is **Biology** (`books/biology/`, `content/biology/`, `site/biology/`), at tier 2 (illustrated scenes). Each PDF the user brings is one textbook chapter, made from lecture slides after Campbell Biology 12e.
+There are three lesson books: Biology, Biochemistry and Biostatistics (sections below). The first is **Biology** (`books/biology/`, `content/biology/`, `site/biology/`), at tier 2 (illustrated scenes). Each PDF the user brings is one textbook chapter, made from lecture slides after Campbell Biology 12e.
 
 - Each chapter becomes a **unit** in `Contents.book` in `site/biology/index.html`, numbered by the textbook's chapter number.
 - **Lessons are nested, `chapter-NN/lesson-NN/`, not `chNN/`** (the user's choice). This applies in `site/biology/`, `content/biology/`, `books/biology/chapters/` (as `chapter-NN/lesson-NN.md`), `books/biology/pages/`, `books/biology/review/` and `tools/biology/`. The engine assumes flat `chNN` folders, so the book works around it without editing the engine:
@@ -43,6 +43,16 @@ The second book, **Biochemistry** (`books/biochemistry/`, `content/biochemistry/
 - The book's shared kit is `site/biochemistry/lib/protein.js` (API in its header; sheet and replay suite in `tools/biochemistry/kit/`). `water.js`, `macro.js` and `metab.js` are copies of Biology's. `metab.js` needs `cell.js`, `cyto.js` and `membrane.js` (also copied) loaded before it, so most pages draw their own enzyme rather than load four kits. Never load files from `site/biology/`.
 - The lecture slides carry stock photos (ch1 slide 13, ch2 slide 14, ch3 slide 24) and a real patient's photo (ch3 slide 23): none are used, and the clinical case is a text card.
 - On a loaded machine, Chromium often starts playback after more than 2.5 s, so each e2e's "lesson plays" check retries for up to 10 s. Run Chromium and Firefox e2e one after the other, not at once.
+
+## The Biostatistics book
+
+The third book, **Biostatistics** (`books/biostatistics/`, `content/biostatistics/`, `site/biostatistics/`), started on 2026-12-05 from twelve medical-statistics lecture PDFs, which the user called a new subject. It has Biology's look, voice and models, and everything in the Biology section applies with `biostatistics` in place of `biology` (nested layout, CHAPTER.number = chapter × 100 + lesson, relinking in `index.html`, progress key `animebook:progress:biostatistics`, chapter redirects, workflow, length and practice rules).
+
+- Chapter N is lecture N: 1 Introduction, 2 Data collection, 3 Variables, 4 Sampling, 5 Central tendency, 6 Dispersion, 7 Location, 8 Tables, 9 Graphs, 10–11 Correlation, 12 Bias and judging association; 31 lessons. Chapters 10–12 have two-digit unit numbers (`{ unit: 10, chapter: 1001 }`). A new lecture PDF for this subject becomes chapter 13 here. Status is in `books/biostatistics/chapters.md`.
+- The team brief for the whole book is `books/biostatistics/chapters/BRIEF.md` (with Kit notes). The shared kit is `site/biostatistics/lib/stats.js`: data pieces (dot plots, ordered strips, box plots, tables, histograms, pies, scatter plots, `rGauge`, `riskBars`, `biasTarget`), faceless person tokens, the chapter threads, and number helpers (`sMean`, `sQuartiles`, `sPearson`, `sPofR`, …). Every number on screen is computed with these helpers from the data drawn. Sheet and replay suite: `tools/biostatistics/kit/`.
+- Known `stats.js` quirks that pages work around: `riskBars` scales each chart to its own largest value (pages set a common start value, then `.value()`); `rGauge.set` rounds to 0.001 (pass `sRound(r, 2)`); `sFmt` prints 0.001 as "0" unless given decimals; `scatterR` draws its r readout inside the frame over the dots; `biasTarget`'s labels crowd the darts (lesson 12.1 relabels them); `histogram` widths share one y scale. `R` and `BAND` are engine globals, so pages can't declare them.
+- Strength words for r: the slides give no cut-offs. The book uses weak below about 0.35, moderate to 0.7 and strong from 0.7 (lesson 10.2 passes `bands: [.35, .7]` to `rGauge`); 0.67 and 0.69 are "moderate".
+- The slides carry handwritten notes; they are not treated as source.
 
 ## Project layout once books exist
 
